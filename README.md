@@ -73,6 +73,12 @@ Every build gets a stamp (short commit hash and UTC time). The build writes `ver
 
 So a push to `main` reaches open game tabs without a manual reload.
 
+## Releases
+
+A push to `main` that changes the version in `package.json` starts the release workflow. It builds the Windows installer on GitHub and publishes a release with the installer, `latest.yml` and the blockmap. Installed games then find the update on their next start.
+
+To ship a new version, raise the version in `package.json`, commit and push. No manual upload is needed.
+
 ## Tech
 
 Three.js, Vite, Web Audio and canvas textures. The 3D models, textures and UI are built from code.

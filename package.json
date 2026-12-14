@@ -2,7 +2,7 @@
   "name": "helios-data-center-tycoon",
   "productName": "HELIOS Data Center Tycoon",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "First-person data center tycoon game.",
   "author": "niklasanger2811-dot",
   "type": "module",
@@ -14,7 +14,8 @@
     "app": "vite build && electron .",
     "app:smoke": "vite build && electron . --smoke-test",
     "icon": "node scripts/make-icon.mjs",
-    "dist:win": "vite build && electron-builder --win nsis --x64"
+    "dist:win": "vite build && electron-builder --win nsis --x64",
+    "release:win": "vite build && electron-builder --win nsis --x64 --publish always"
   },
   "devDependencies": {
     "electron": "^45.7.0",

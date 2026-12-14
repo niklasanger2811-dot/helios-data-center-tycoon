@@ -59,7 +59,7 @@
           </div>
           <div class="start-build">
             <span class="dot live"></span> FACILITY ONLINE
-            <span class="build-no" data-build="auto">BUILD 1.0.4</span>
+            <span class="build-no" data-build="auto">BUILD 1.1.0</span>
           </div>
         </header>
 
@@ -80,6 +80,10 @@
               <button id="btn-continue" class="btn ghost xl hidden">
                 <span>CONTINUE SAVE</span>
                 <small id="continue-meta"></small>
+              </button>
+              <button id="btn-sandbox" class="btn ghost xl">
+                <span>NEW SANDBOX</span>
+                <small>Free build · no gates</small>
               </button>
             </div>
             <div class="start-note">
@@ -118,6 +122,60 @@
       </div>
     </section>
 
+    <!-- ── SANDBOX SETUP ─────────────────────────────────── -->
+    <section id="sandbox-setup" class="sandbox-setup hidden">
+      <div class="sandbox-bg"></div>
+      <div class="sandbox-card">
+        <header class="sandbox-head">
+          <div>
+            <span class="drawer-kicker">FREE BUILD · NO GATES</span>
+            <h2>Sandbox</h2>
+            <p>Set the rules, pick a site, and build without the career limits.</p>
+          </div>
+          <span class="sandbox-mark"><svg class="icon"><use href="#i-build"/></svg> SANDBOX</span>
+        </header>
+        <div id="sandbox-save-row" class="sandbox-save-row hidden">
+          <button id="sandbox-continue" class="btn blue"><svg class="icon"><use href="#i-play"/></svg> CONTINUE SAVED SANDBOX</button>
+          <span>or start a new one below</span>
+        </div>
+        <div class="sandbox-grid">
+          <label class="sandbox-field">
+            <span>STARTING CASH</span>
+            <select id="sb-cash">
+              <option value="unlimited">Unlimited</option>
+              <option value="1000000">$1,000,000</option>
+              <option value="25000000">$25,000,000</option>
+              <option value="100000">$100,000</option>
+            </select>
+          </label>
+          <label class="sandbox-field">
+            <span>STARTING SITE</span>
+            <select id="sb-site"></select>
+          </label>
+          <label class="sandbox-check">
+            <input type="checkbox" id="sb-all" checked />
+            <span><b>Unlock everything</b><small>All modules, no level gates.</small></span>
+          </label>
+          <label class="sandbox-check">
+            <input type="checkbox" id="sb-faults" checked />
+            <span><b>Disable faults and wear</b><small>No breakdowns, no service clock.</small></span>
+          </label>
+          <label class="sandbox-check">
+            <input type="checkbox" id="sb-costs" checked />
+            <span><b>Disable rent and fuel</b><small>Every invoice stays in the company.</small></span>
+          </label>
+          <label class="sandbox-check">
+            <input type="checkbox" id="sb-auto" checked />
+            <span><b>Auto-lay cables</b><small>Turn off to cable every rack by hand.</small></span>
+          </label>
+        </div>
+        <footer class="sandbox-actions">
+          <button id="sandbox-start" class="btn primary xl"><span>START SANDBOX</span><svg class="icon"><use href="#i-arrow"/></svg></button>
+          <button id="sandbox-cancel" class="btn ghost">CANCEL</button>
+        </footer>
+      </div>
+    </section>
+
     <!-- ── HUD ───────────────────────────────────────────── -->
     <div id="hud" class="hidden">
       <header id="topbar">
@@ -131,10 +189,11 @@
         </div>
         <div class="hall-id">
           <span class="live-dot"></span>
-          <b>HALL 01</b>
+          <b id="hall-name">HALL 01</b>
           <span class="sep">/</span>
-          <span>NEXUS CAMPUS</span>
-          <span class="tag">NIGHT SHIFT</span>
+          <span id="hall-facility">NEXUS CAMPUS</span>
+          <span class="tag" id="hall-tag">INDUSTRIAL HALL</span>
+          <span class="mode-badge hidden" id="mode-badge">SANDBOX</span>
         </div>
         <div class="top-right">
           <div class="tokens-mini" title="Tokens produced">
@@ -184,6 +243,14 @@
         </div>
       </div>
 
+      <div id="overlay-switch" aria-label="Cable overlay">
+        <span class="ov-label">CABLE OVERLAY</span>
+        <button class="ov-btn active" data-overlay="all">ALL <kbd>1</kbd></button>
+        <button class="ov-btn" data-overlay="power">PWR <kbd>2</kbd></button>
+        <button class="ov-btn" data-overlay="net">NET <kbd>3</kbd></button>
+        <button class="ov-btn" data-overlay="cool">COOL <kbd>4</kbd></button>
+      </div>
+
       <aside id="left-rail">
         <section id="objective-card" class="glass-card">
           <header>
@@ -224,6 +291,8 @@
         <button class="nav-btn" data-open="projects" title="Projects (P)"><svg class="icon"><use href="#i-projects"/></svg><span>PROJECTS</span><kbd>P</kbd></button>
         <button class="nav-btn" data-open="company" title="Company (O)"><svg class="icon"><use href="#i-company"/></svg><span>COMPANY</span><kbd>O</kbd></button>
         <button class="nav-btn" data-open="codex" title="Codex (C)"><svg class="icon"><use href="#i-codex"/></svg><span>CODEX</span><kbd>C</kbd></button>
+        <button class="nav-btn" data-open="sites" title="Sites and maps (G)"><svg class="icon"><use href="#i-facility"/></svg><span>SITES</span><kbd>G</kbd></button>
+        <button class="nav-btn" id="cable-nav-btn" title="Cable mode (L)"><svg class="icon"><use href="#i-network"/></svg><span>CABLE</span><kbd>L</kbd></button>
       </aside>
 
       <div id="alerts"></div>
@@ -232,6 +301,16 @@
       <div id="crosshair"><span></span></div>
       <div id="hover-card" class="hidden"></div>
       <div id="interact-prompt" class="hidden"><kbd>E</kbd><span id="interact-label">Inspect</span><em></em></div>
+      <div id="cable-bar" class="hidden">
+        <span class="cable-pulse"></span>
+        <div class="cable-copy">
+          <b>CABLE MODE</b>
+          <span id="cable-readout">Aim at a device within 12 m</span>
+        </div>
+        <span class="cable-pick" id="cable-pick"></span>
+        <button id="cable-cancel">STOP · ESC</button>
+      </div>
+
       <div id="selection-hint" class="hidden">
         <svg class="icon"><use href="#i-build"/></svg>
         <b id="selection-name">Starter rack</b>

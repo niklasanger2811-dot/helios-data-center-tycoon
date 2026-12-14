@@ -1290,6 +1290,107 @@ function buildBotStation() {
   return g;
 }
 
+function buildPatchPanel() {
+  const g = new THREE.Group();
+  const w = 0.84, d = 0.66, h = 1.46;
+  skid(g, w, d, MAT.black);
+  round(w, h - 0.1, d, MAT.dark, 0, (h - 0.1) / 2 + 0.06, 0, g, 0.03);
+  // 24 ports: 3 rows of 8, each with a tiny numbered bezel
+  const portMat = new THREE.MeshStandardMaterial({ color: 0x071018, metalness: 0.2, roughness: 0.4 });
+  const ledMat = new THREE.MeshStandardMaterial({ color: 0x03140a, emissive: 0x4b9bff, emissiveIntensity: 1.4 });
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 8; col++) {
+      const px = -w * 0.36 + col * (w * 0.72 / 7);
+      const py = 0.42 + row * 0.32;
+      box(0.055, 0.08, 0.012, portMat, px, py, d / 2 + 0.012, g, false);
+      box(0.006, 0.006, 0.004, ledMat, px + 0.018, py + 0.028, d / 2 + 0.021, g, false);
+      // cable loop from the back into the tray
+      if ((row + col) % 3 === 0) {
+        const loop = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.008, 4, 12), MAT.blueEm);
+        loop.position.set(px, py - 0.07, d / 2 + 0.03);
+        loop.rotation.x = Math.PI / 2;
+        g.add(loop);
+      }
+    }
+  }
+  // label strip
+  box(w * 0.78, 0.09, 0.008, MAT.offwhite, 0, 0.25, d / 2 + 0.008, g, false);
+  sign(g, "PATCH 24", "PASSIVE · TIA-568", "#4b9bff", 0, 0.1, 0, 0.42, d / 2 + 0.02);
+  beacon(g, w * 0.34, h + 0.03, d * 0.24, 0x4b9bff);
+  g.userData.kind = "net";
+  return g;
+}
+
+function buildPDU() {
+  const g = new THREE.Group();
+  const w = 0.62, d = 0.56, h = 1.52;
+  skid(g, w, d, MAT.black);
+  round(w, h - 0.1, d, MAT.dark, 0, (h - 0.1) / 2 + 0.06, 0, g, 0.03);
+  // breaker
+  box(0.4, 0.16, 0.03, MAT.shell, 0, h - 0.33, d / 2 + 0.01, g, false);
+  box(0.08, 0.08, 0.03, MAT.red, 0.1, h - 0.33, d / 2 + 0.03, g, false);
+  box(0.08, 0.08, 0.03, MAT.steel, -0.05, h - 0.33, d / 2 + 0.03, g, false);
+  // 8 outlets in two columns
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 2; col++) {
+      const px = col === 0 ? -0.14 : 0.14;
+      const py = 0.45 + row * 0.24;
+      box(0.13, 0.13, 0.025, MAT.black, px, py, d / 2 + 0.02, g, false);
+      box(0.025, 0.065, 0.01, MAT.steel, px - 0.03, py, d / 2 + 0.036, g, false);
+      box(0.025, 0.065, 0.01, MAT.steel, px + 0.03, py, d / 2 + 0.036, g, false);
+      box(0.006, 0.006, 0.004, MAT.greenEm, px + 0.05, py + 0.05, d / 2 + 0.036, g, false);
+    }
+  }
+  // thick feed cable into the top
+  cableTube(g, [
+    [0, h - 0.02, -d * 0.1], [0.28, h + 0.1, -d * 0.3], [0.48, 0.55, -d * 0.4], [0.52, 0.08, -d * 0.5],
+  ], 0.026, MAT.rubber);
+  sign(g, "PDU 8", "8 OUTLETS · 16 A", "#f2b544", 0, 0.1, 0, 0.36, d / 2 + 0.02);
+  beacon(g, w * 0.34, h + 0.03, d * 0.24, 0xf2b544);
+  g.userData.kind = "power";
+  return g;
+}
+
+function buildManifold() {
+  const g = new THREE.Group();
+  const w = 0.92, d = 0.6, h = 1.12;
+  skid(g, w, d, MAT.black);
+  round(w, 0.18, d, MAT.steelDark, 0, 0.15, 0, g, 0.03);
+  // supply / return drums
+  cyl(0.16, 0.16, 0.8, MAT.steel, -0.22, 0.58, 0, g, 0, 0);
+  cyl(0.16, 0.16, 0.8, MAT.steel, 0.22, 0.58, 0, g, 0, 0);
+  // blue/red bands
+  for (const [x, mat] of [[-0.22, MAT.blueEm], [0.22, MAT.redEm]]) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.163, 0.018, 6, 20), mat);
+    band.position.set(x, 0.9, 0);
+    band.rotation.x = Math.PI / 2;
+    g.add(band);
+  }
+  // 8 valve branches
+  for (let i = 0; i < 4; i++) {
+    for (const side of [-1, 1]) {
+      const z = -0.18 + i * 0.12;
+      box(0.2, 0.025, 0.025, MAT.steel, side * 0.43, 0.55 + i * 0.09, z, g, false);
+      const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.06, 8), MAT.cyanEm);
+      valve.position.set(side * 0.54, 0.55 + i * 0.09, z);
+      valve.rotation.z = Math.PI / 2;
+      g.add(valve);
+      const hose = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.009, 4, 12), MAT.rubber);
+      hose.position.set(side * 0.59, 0.52 + i * 0.09, z);
+      hose.rotation.y = Math.PI / 2;
+      g.add(hose);
+    }
+  }
+  // pump box
+  box(0.28, 0.22, 0.16, MAT.dark2, 0, 0.3, d / 2 - 0.02, g);
+  const pumpLed = box(0.03, 0.03, 0.01, MAT.greenEm, 0.08, 0.32, d / 2 + 0.07, g, false);
+  pumpLed.userData.isLed = true;
+  sign(g, "MANIFOLD", "8 PORTS · LIQUID", "#4fd8ef", 0, 0.08, 0, 0.4, d / 2 + 0.02);
+  beacon(g, -0.38, h + 0.02, 0.2, 0x4fd8ef);
+  g.userData.kind = "cool";
+  return g;
+}
+
 /* ── public API ────────────────────────────────────────────── */
 export function rackLabelTexture({ name, tier, status, detail, accent = "#f2b544", tone = "ok" }) {
   const c = document.createElement("canvas");
@@ -1370,6 +1471,9 @@ export function buildModel(type) {
     case "coolingtower": g = buildCoolingTower(); break;
     case "netswitch": g = buildNetwork(false); break;
     case "coreswitch": g = buildNetwork(true); break;
+    case "patchpanel": g = buildPatchPanel(); break;
+    case "pdu": g = buildPDU(); break;
+    case "manifold": g = buildManifold(); break;
     case "uplink": g = buildUplink(); break;
     case "workbench": g = buildWorkbench(); break;
     case "botstation": g = buildBotStation(); break;

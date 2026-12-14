@@ -5,8 +5,8 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-import { Sim, GRID, footprint, SAVE_KEY, unitsOf } from "./sim.js";
-import { ITEMS, CATEGORIES, levelForXp } from "./data.js";
+import { Sim, footprint, SAVE_KEY, CABLE_INFO } from "./sim.js";
+import { ITEMS, CATEGORIES } from "./data.js";
 import { buildModel, animateModel, rackLabelTexture } from "./models.js";
 import { createWorld } from "./world.js";
 import { UI } from "./ui.js";
@@ -15,6 +15,15 @@ import { generateThumbnails } from "./thumbnails.js";
 import { clamp, fmtMoney, fmtNum } from "./util.js";
 
 const CAT_SCORE = { power: 0, cooling: 1, network: 2 };
+
+const SITE_THEMES = {
+  industrial: { bg: 0x05090f, fog: 0x060b11, density: 0.0135, exposure: 1.15 },
+  garage: { bg: 0x080807, fog: 0x0a0a08, density: 0.018, exposure: 1.02 },
+  serverroom: { bg: 0x060a10, fog: 0x070c13, density: 0.015, exposure: 1.1 },
+  colo: { bg: 0x05090f, fog: 0x060c14, density: 0.0125, exposure: 1.2 },
+  campus: { bg: 0x040a12, fog: 0x05101a, density: 0.0115, exposure: 1.24 },
+  highdensity: { bg: 0x08070e, fog: 0x0b0814, density: 0.013, exposure: 1.28 },
+};
 
 export class Game {
   constructor() {
@@ -34,6 +43,9 @@ export class Game {
     this.lastCableSig = "";
     this.lastClickToPlay = false;
     this.hoveredUid = null;
+    this.cableMode = false;
+    this.cableFrom = null;
+    this.overlay = "all";
     this.ghostOrigin = null;
     this.ghostValid = false;
     this.footstepTimer = 0;
@@ -69,6 +81,7 @@ export class Game {
     this.ui = new UI(this.sim, this.actions);
 
     this.buildHelpers();
+    this.world.setBuildBounds(this.sim.bounds);
     this.bindEvents();
 
     this.ui.showStart(this.sim.hasSave(), this.getSaveMeta());
@@ -134,6 +147,7 @@ export class Game {
     return {
       onToast: (msg, type) => this.ui?.toast(msg, type),
       onTopologyChange: () => this.reconcileMeshes(),
+      onSiteChange: (site) => this.onSiteChange(site),
       onUpgraded: () => this.reconcileMeshes(),
       onContract: () => { if (this.ui?.isModalOpen()) this.ui.renderModal(); },
       onContractDone: (c) => {
@@ -152,6 +166,10 @@ export class Game {
   makeActions() {
     return {
       startGame: (load) => this.startGame(load),
+      startSandbox: (config) => this.startSandbox(config),
+      continueSandbox: () => this.startGame(true, "sandbox"),
+      openSandboxSetup: () => this.ui.openSandboxSetup(),
+      closeSandboxSetup: () => this.ui.closeSandboxSetup(),
       openBuild: (category) => this.openBuild(category),
       closeBuild: () => this.closeBuild(),
       armItem: (id) => this.armItem(id),
@@ -160,6 +178,12 @@ export class Game {
       openPanel: (kind) => this.openPanel(kind),
       closeModal: () => this.closeModal(),
       setMode: (uid, mode) => this.setMode(uid, mode),
+      addBlade: (uid) => this.addBlade(uid),
+      removeBlade: (uid) => this.removeBlade(uid),
+      cutCable: (id) => this.cutCable(id),
+      toggleCable: () => this.toggleCable(),
+      setOverlay: (kind) => this.setOverlay(kind),
+      relocateSite: (id) => this.relocateSite(id),
       upgrade: (uid) => this.upgradeItem(uid),
       service: (uid) => this.serviceItem(uid),
       sell: (uid) => this.sellItem(uid),
@@ -186,8 +210,7 @@ export class Game {
     this.cableMats = {
       power: new THREE.MeshBasicMaterial({ color: 0xd7a03a, transparent: true, opacity: 0.42 }),
       net: new THREE.MeshBasicMaterial({ color: 0x4c7fe0, transparent: true, opacity: 0.42 }),
-      air: new THREE.MeshBasicMaterial({ color: 0x4fa8bd, transparent: true, opacity: 0.42 }),
-      liquid: new THREE.MeshBasicMaterial({ color: 0x6cd7e4, transparent: true, opacity: 0.48 }),
+      cool: new THREE.MeshBasicMaterial({ color: 0x4fd8ef, transparent: true, opacity: 0.46 }),
     };
 
     this.ringsGroup = new THREE.Group();
@@ -326,7 +349,7 @@ export class Game {
   }
 
   updateCables(force = false) {
-    const sig = this.sim.links.map((l) => `${l.from}>${l.to}:${l.kind}`).join("|");
+    const sig = this.sim.cables.map((c) => `${c.id}:${c.a}>${c.b}:${c.kind}:${c.len}`).join("|");
     if (!force && sig === this.cableSig) return;
     this.cableSig = sig;
     for (const child of [...this.cableGroup.children]) {
@@ -334,36 +357,72 @@ export class Game {
       child.geometry?.dispose();
     }
     const byUid = new Map(this.sim.items.map((i) => [i.uid, i]));
-    for (const link of this.sim.links) {
-      const a = byUid.get(link.from);
-      const b = byUid.get(link.to);
+    for (const cable of this.sim.cables) {
+      const a = byUid.get(cable.a);
+      const b = byUid.get(cable.b);
       if (!a || !b) continue;
       const ca = this.sim.centerOf(a);
       const cb = this.sim.centerOf(b);
-      const y = link.kind === "power" ? 0.035 : link.kind === "net" ? 0.045 : link.kind === "liquid" ? 0.06 : 0.05;
-      const bend = new THREE.Vector3(
-        (ca.x + cb.x) / 2 + (Math.random() - 0.5) * 0.1,
-        y,
-        (ca.z + cb.z) / 2 + (Math.random() - 0.5) * 0.1,
-      );
-      const curve = new THREE.CatmullRomCurve3([
+      const y = cable.kind === "power" ? 0.032 : cable.kind === "cool" ? 0.058 : 0.045;
+      // L-shaped service route along the raised floor. Offset each cable a
+      // little so parallel runs stay readable.
+      let h = 0;
+      for (let i = 0; i < cable.id.length; i++) h = (h * 31 + cable.id.charCodeAt(i)) % 997;
+      const lane = ((h % 5) - 2) * 0.045;
+      const midX = ca.x + (cb.x - ca.x) * 0.5 + lane;
+      const pts = [
         new THREE.Vector3(ca.x, y, ca.z),
-        bend,
+        new THREE.Vector3(midX, y, ca.z),
+        new THREE.Vector3(midX, y, cb.z),
         new THREE.Vector3(cb.x, y, cb.z),
-      ]);
+      ];
+      const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.08);
+      const radius = cable.kind === "power" ? 0.025 : cable.kind === "cool" ? 0.028 : 0.017;
       const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 18, link.kind === "power" ? 0.018 : 0.013, 4, false),
-        this.cableMats[link.kind] || this.cableMats.net,
+        new THREE.TubeGeometry(curve, 26, radius, 5, false),
+        this.cableMats[cable.kind] || this.cableMats.net,
       );
       tube.castShadow = false;
       tube.renderOrder = 1;
+      tube.userData.cableId = cable.id;
+      tube.userData.kind = cable.kind;
       this.cableGroup.add(tube);
     }
+    this.applyCableOverlay();
+  }
+
+  applyCableOverlay() {
+    const dim = { power: 0.05, net: 0.05, cool: 0.04 };
+    if (this.cableMode) {
+      for (const m of Object.values(this.cableMats)) m.opacity = 0.7;
+      return;
+    }
+    const focus = this.overlay;
+    for (const [kind, mat] of Object.entries(this.cableMats)) {
+      if (focus === "all") mat.opacity = this.buildMode ? 0.8 : 0.46;
+      else mat.opacity = focus === kind ? 0.95 : dim[kind];
+    }
+    const active = focus === "all" ? 0.46 : 0.95;
+    if (this.cableGroup) this.cableGroup.visible = true;
+    this.ui?.setOverlayActive(focus, active);
   }
 
   updateCableBrightness() {
-    const op = this.buildMode ? 0.82 : 0.44;
-    for (const m of Object.values(this.cableMats)) m.opacity = op;
+    this.applyCableOverlay();
+  }
+
+  setOverlay(kind) {
+    if (!["all", "power", "net", "cool"].includes(kind)) return;
+    this.overlay = kind;
+    this.applyCableOverlay();
+    this.ui?.setOverlayActive(kind);
+    this.ui?.toast(
+      kind === "all" ? "Overlay · all services" :
+      kind === "power" ? "Overlay · power cables" :
+      kind === "net" ? "Overlay · network cables" : "Overlay · coolant lines",
+      "info",
+    );
+    this.sound?.tone(700, 0.04, "sine", 0.02);
   }
 
   buildCoverageRings() {
@@ -414,27 +473,41 @@ export class Game {
   }
 
   /* ── game start / stop ───────────────────────────────────── */
-  startGame(loadSave) {
+  startGame(loadSave, mode = "career", sandboxConfig = null) {
     this.sound.ensure();
     this.sound.startAmbient();
     this.sound.setPaused(false);
     this.clearAllMeshes();
     this.clearGhost();
     this.buildMode = false;
+    this.exitCableMode(false);
     document.body.classList.remove("building", "ui-open");
     this.world.buildModeGrid(false);
     this.ui.closeAllPanels();
     this.ui.hidePause();
     this.ui.hideStart();
+    this.ui.closeSandboxSetup();
     this.ui.showHud(true);
 
-    if (loadSave) {
-      const ok = this.sim.load();
+    if (mode === "sandbox") {
+      if (loadSave) {
+        const ok = this.sim.load("sandbox");
+        if (!ok) {
+          this.sim.startSandbox(sandboxConfig || {});
+          this.ui.toast("No sandbox save found · a fresh sandbox is open", "warn");
+        }
+      } else {
+        this.sim.startSandbox(sandboxConfig || {});
+      }
+    } else if (loadSave) {
+      this.sim.sandbox = null;
+      const ok = this.sim.load("career");
       if (!ok) {
         this.sim.reset();
         this.ui.toast("Save could not be read · new company started", "warn");
       }
     } else {
+      this.sim.sandbox = null;
       this.sim.clearSave();
       this.sim.reset();
     }
@@ -449,14 +522,19 @@ export class Game {
     this.pitch = -0.035;
     this.hoveredUid = null;
     this.armed = null;
+    this.world.setBuildBounds(this.sim.bounds);
+    this.applySiteTheme(this.sim.site);
+    this.ui.updateSite(this.sim.site);
+    this.ui.setSandbox(!!this.sim.isSandbox, this.sim.sandbox);
+    this.ui.setOverlayActive(this.overlay);
     this.reconcileMeshes();
     this.updateCables(true);
     this.buildCoverageRings();
     this.ui.setArmed(null);
     this.ui.updateHud();
     this.world.updateDisplay(this.sim.stats);
-    this.ui.toast(loadSave ? "Save loaded · Hall 01 is yours" : "New company registered · Welcome to Hall 01", "project");
-    this.ui.toast("Press B to open the build catalog · E to inspect", "info");
+    this.ui.toast(loadSave ? `Save loaded · ${this.sim.site.name}` : `Company registered · ${this.sim.site.name}`, "project");
+    this.ui.toast("Press B to build · L to lay cables · E to inspect", "info");
     this.suppressPause = false;
     this.lock();
     setTimeout(() => {
@@ -465,12 +543,51 @@ export class Game {
     this.saveNow();
   }
 
+  startSandbox(config) {
+    this.startGame(false, "sandbox", config);
+  }
+
+  applySiteTheme(site) {
+    const theme = SITE_THEMES[site?.id] || SITE_THEMES.industrial;
+    this.scene.background = new THREE.Color(theme.bg);
+    if (this.scene.fog) {
+      this.scene.fog.color = new THREE.Color(theme.fog);
+      this.scene.fog.density = theme.density;
+    }
+    this.renderer.toneMappingExposure = theme.exposure;
+  }
+
+  onSiteChange(site) {
+    this.world.setBuildBounds(this.sim.bounds);
+    this.applySiteTheme(site);
+    this.ui.updateSite(site);
+    this.ui.setSandbox(!!this.sim.isSandbox, this.sim.sandbox);
+    this.updateCables(true);
+  }
+
+  relocateSite(id) {
+    const res = this.sim.relocate(id);
+    if (!res.ok) {
+      this.ui.toast(res.reason || "Cannot move this site.", "warn");
+      this.sound.error();
+      return;
+    }
+    this.exitCableMode(false);
+    this.closeRack();
+    this.saveNow();
+    this.ui.renderModal();
+    this.ui.updateHud();
+    this.sound.uiOpen();
+  }
+
   quitToTitle() {
     if (this.started) this.sim.save();
     this.started = false;
     this.paused = true;
     this.suppressPause = true;
+    this.exitCableMode(false);
     this.clearBuildState(false);
+    this.ui.closeSandboxSetup();
     this.ui.closeAllPanels();
     this.ui.hidePause();
     this.ui.showHud(false);
@@ -483,9 +600,19 @@ export class Game {
   }
 
   resetGame() {
-    this.sim.clearSave();
-    this.sim.reset();
+    const wasSandbox = this.sim.isSandbox;
+    if (wasSandbox) {
+      const cfg = { ...this.sim.sandbox, startCash: "unlimited" };
+      this.sim.startSandbox(cfg);
+    } else {
+      this.sim.clearSave();
+      this.sim.reset();
+    }
     this.ui.setSpeedLabel(1);
+    this.world.setBuildBounds(this.sim.bounds);
+    this.applySiteTheme(this.sim.site);
+    this.ui.updateSite(this.sim.site);
+    this.ui.setSandbox(!!this.sim.isSandbox, this.sim.sandbox);
     this.clearAllMeshes();
     this.clearBuildState(false);
     this.ui.closeAllPanels();
@@ -553,6 +680,7 @@ export class Game {
 
   openPause() {
     if (!this.started || this.ui.isPausedScreen()) return;
+    if (this.cableMode) this.exitCableMode(false);
     if (this.buildMode) this.clearBuildState(false);
     if (this.ui.isModalOpen()) this.ui.dom.backdrop.classList.add("hidden");
     if (this.ui.isRackOpen()) this.ui.closeRackDrawer();
@@ -586,6 +714,7 @@ export class Game {
 
   openBuild(category = null) {
     if (!this.started) return;
+    if (this.cableMode) this.exitCableMode(false);
     if (this.ui.isModalOpen()) this.ui.closeModal();
     if (this.ui.isRackOpen()) this.ui.closeRackDrawer();
     if (this.ui.isPausedScreen()) this.ui.hidePause();
@@ -867,7 +996,7 @@ export class Game {
 
   /* ── panels / inspector ──────────────────────────────────── */
   openRack(uid) {
-    if (!this.started) return;
+    if (!this.started || this.cableMode) return;
     const item = this.sim.items.find((i) => i.uid === uid);
     if (!item) return;
     if (this.buildMode) this.exitBuild(false);
@@ -895,6 +1024,7 @@ export class Game {
 
   openPanel(kind) {
     if (!this.started) return;
+    if (this.cableMode) this.exitCableMode(false);
     if (this.ui.isModalOpen() && this.ui.modalKind === kind) { this.closeModal(); return; }
     if (this.ui.isPausedScreen()) {
       this.ui.hidePause();
@@ -929,6 +1059,128 @@ export class Game {
     this.sound.click();
     if (this.ui.isRackOpen()) this.ui.renderRack();
     this.ui.updateHud();
+  }
+
+  addBlade(uid) {
+    const res = this.sim.addBlade(uid);
+    if (!res.ok) { this.ui.toast(res.reason || "Cannot install a blade.", "warn"); this.sound.error(); return; }
+    this.sound.place();
+    this.ui.renderRack();
+    this.ui.updateHud();
+  }
+
+  removeBlade(uid) {
+    const res = this.sim.removeBlade(uid);
+    if (!res.ok) { this.ui.toast(res.reason || "Cannot remove a blade.", "warn"); return; }
+    this.sound.click();
+    this.ui.renderRack();
+    this.ui.updateHud();
+  }
+
+  cutCable(id) {
+    const res = this.sim.cutCable(id);
+    if (!res.ok) { this.ui.toast(res.reason || "Cannot cut this cable.", "warn"); this.sound.error(); return; }
+    this.sound.click();
+    this.ui.renderRack();
+    this.ui.updateHud();
+  }
+
+  /* ── cable-laying mode ──────────────────────────────────── */
+  toggleCable() {
+    if (!this.started) return;
+    if (this.ui.isPausedScreen()) this.resume();
+    if (this.ui.isModalOpen()) this.closeModal();
+    if (this.ui.isRackOpen()) this.closeRack();
+    if (this.buildMode) this.exitBuild(false);
+    if (this.cableMode) { this.exitCableMode(true); return; }
+    this.cableMode = true;
+    this.cableFrom = null;
+    this.suppressPause = true;
+    document.body.classList.add("cabling");
+    this.ui.setCableMode(true, null);
+    this.applyCableOverlay();
+    this.ui.setClickToPlay(false);
+    this.ui.toast("Cable mode · aim at a device, LMB to select, Esc to stop", "info");
+    this.lock();
+    this.updateCableReadout();
+  }
+
+  exitCableMode(relock = true) {
+    this.cableMode = false;
+    this.cableFrom = null;
+    document.body.classList.remove("cabling");
+    this.ui?.setCableMode(false, null);
+    this.applyCableOverlay();
+    if (relock) {
+      this.suppressPause = false;
+      if (this.started && !this.ui?.isBlocking()) this.lock();
+    }
+  }
+
+  pickCenterItem(maxDist = 12) {
+    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    const hits = this.raycaster.intersectObjects([...this.itemMeshes.values()], true);
+    for (const h of hits) {
+      if (h.distance > maxDist) continue;
+      if (h.object.isSprite) continue;
+      let o = h.object;
+      while (o && !o.userData.uid) o = o.parent;
+      if (o?.userData.uid) return this.sim.items.find((i) => i.uid === o.userData.uid) || null;
+    }
+    return null;
+  }
+
+  handleCablePick() {
+    const item = this.pickCenterItem(12);
+    if (!item) {
+      this.ui.toast("Aim at a device within 12 m.", "warn");
+      this.sound.error();
+      return;
+    }
+    if (!this.cableFrom) {
+      this.cableFrom = item.uid;
+      this.ui.setCableMode(true, item);
+      this.ui.toast(`${ITEMS[item.type].name} selected · now aim at the other end`, "info");
+      this.sound.tone(820, 0.06, "triangle", 0.03);
+      this.updateCableReadout();
+      return;
+    }
+    if (item.uid === this.cableFrom) {
+      this.cableFrom = null;
+      this.ui.setCableMode(true, null);
+      this.ui.toast("Selection cleared", "info");
+      return;
+    }
+    const res = this.sim.connectCables(this.cableFrom, item.uid);
+    if (!res.ok) {
+      this.ui.toast(res.reason || "These devices cannot be cabled.", "warn");
+      this.sound.error();
+      return;
+    }
+    this.sound.place();
+    this.cableFrom = null;
+    this.ui.setCableMode(true, null);
+    this.ui.updateHud();
+    this.updateCables(true);
+    this.updateCableReadout();
+  }
+
+  updateCableReadout() {
+    if (!this.cableMode) return;
+    const target = this.pickCenterItem(12);
+    const from = this.cableFrom ? this.sim.items.find((i) => i.uid === this.cableFrom) : null;
+    let text = "Aim at a device within 12 m";
+    if (!from && target) text = `${ITEMS[target.type].name} · LMB select`;
+    else if (from && !target) text = `${ITEMS[from.type].name} selected · aim at the other end`;
+    else if (from && target && target.uid !== from.uid) {
+      const check = this.sim.canConnect(from.uid, target.uid);
+      text = check.ok
+        ? `${ITEMS[target.type].name} · ${CABLE_INFO[check.kind].label} ${check.len.toFixed(1)} m · LMB connect`
+        : `${ITEMS[target.type].name} · ${check.reason}`;
+    } else if (from && target) {
+      text = `${ITEMS[from.type].name} selected · pick another device`;
+    }
+    this.ui.setCableReadout(text);
   }
 
   upgradeItem(uid) {
@@ -1071,7 +1323,7 @@ export class Game {
   }
 
   interact() {
-    if (!this.started || this.paused || this.buildMode || this.ui.isBlocking()) return;
+    if (!this.started || this.paused || this.buildMode || this.cableMode || this.ui.isBlocking()) return;
     if (!this.hoveredUid) return;
     this.openRack(this.hoveredUid);
   }
@@ -1178,6 +1430,11 @@ export class Game {
     this.canvas.addEventListener("mousedown", (e) => {
       if (!this.started) return;
       if (e.button === 0) {
+        if (this.cableMode) {
+          if (!this.locked) { this.lock(); return; }
+          this.handleCablePick();
+          return;
+        }
         if (this.buildMode && this.armed) {
           this.placeArmed();
           return;
@@ -1216,6 +1473,8 @@ export class Game {
     if (!this.started) return;
 
     if (code === "Escape") {
+      if (this.cableMode) { this.exitCableMode(true); return; }
+      if (this.ui.isSandboxSetupOpen?.()) { this.ui.closeSandboxSetup(); return; }
       if (this.ui.isModalOpen()) { this.closeModal(); return; }
       if (this.ui.isRackOpen()) { this.closeRack(); return; }
       if (this.ui.isPausedScreen()) { this.resume(); return; }
@@ -1249,6 +1508,24 @@ export class Game {
         break;
       case "KeyC":
         this.openPanel("codex");
+        break;
+      case "KeyG":
+        this.openPanel("sites");
+        break;
+      case "KeyL":
+        this.toggleCable();
+        break;
+      case "Digit1":
+        this.setOverlay("all");
+        break;
+      case "Digit2":
+        this.setOverlay("power");
+        break;
+      case "Digit3":
+        this.setOverlay("net");
+        break;
+      case "Digit4":
+        this.setOverlay("cool");
         break;
       case "KeyE":
         this.interact();
@@ -1287,6 +1564,7 @@ export class Game {
     if (now - this.lastHud > 100) {
       this.lastHud = now;
       if (this.started) this.ui.updateHud();
+      if (this.cableMode) this.updateCableReadout();
       this.ui.refreshRack();
       this.ui.setClickToPlay(
         this.started && !this.paused && !this.locked && !this.buildMode && !this.ui.isBlocking(),

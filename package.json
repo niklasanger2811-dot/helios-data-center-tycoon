@@ -2,7 +2,7 @@
   "name": "helios-data-center-tycoon",
   "productName": "HELIOS Data Center Tycoon",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "First-person data center tycoon game.",
   "author": "niklasanger2811-dot",
   "type": "module",

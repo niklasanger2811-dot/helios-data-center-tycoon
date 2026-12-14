@@ -1,5 +1,6 @@
 import {
   ITEMS, ITEM_LIST, CATEGORIES, OBJECTIVES, LEVELS, levelForXp, statLine,
+  SITES, siteById,
 } from "./data.js";
 import { fmtMoney, fmtMoneyExact, fmtNum, fmtRate, fmtTime, fmtKW, clamp } from "./util.js";
 
@@ -46,6 +47,22 @@ export class UI {
       enter: $("#btn-enter"),
       continueBtn: $("#btn-continue"),
       continueMeta: $("#continue-meta"),
+      sandboxBtn: $("#btn-sandbox"),
+      sandboxSetup: $("#sandbox-setup"),
+      sandboxStart: $("#sandbox-start"),
+      sandboxCancel: $("#sandbox-cancel"),
+      sandboxContinue: $("#sandbox-continue"),
+      sandboxSaveRow: $("#sandbox-save-row"),
+      sbCash: $("#sb-cash"),
+      sbSite: $("#sb-site"),
+      sbAll: $("#sb-all"),
+      sbFaults: $("#sb-faults"),
+      sbCosts: $("#sb-costs"),
+      sbAuto: $("#sb-auto"),
+      hallName: $("#hall-name"),
+      hallFacility: $("#hall-facility"),
+      hallTag: $("#hall-tag"),
+      modeBadge: $("#mode-badge"),
       hud: $("#hud"),
       money: $("#money-value"),
       moneyRate: $("#money-rate"),
@@ -128,13 +145,41 @@ export class UI {
       soundBtn: $("#sound-btn"),
       clickToPlay: $("#click-to-play"),
       navRail: $("#nav-rail"),
+      overlaySwitch: $("#overlay-switch"),
+      cableNavBtn: $("#cable-nav-btn"),
+      cableBar: $("#cable-bar"),
+      cableReadout: $("#cable-readout"),
+      cablePick: $("#cable-pick"),
+      cableCancel: $("#cable-cancel"),
     };
+    this.sitePending = null;
   }
 
   bind() {
     const d = this.dom;
     d.enter.addEventListener("click", () => this.actions.startGame(false));
     d.continueBtn.addEventListener("click", () => this.actions.startGame(true));
+    d.sandboxBtn.addEventListener("click", () => this.openSandboxSetup());
+    d.sandboxCancel.addEventListener("click", () => this.closeSandboxSetup());
+    d.sandboxStart.addEventListener("click", () => {
+      const cfg = {
+        startCash: d.sbCash.value,
+        siteId: d.sbSite.value,
+        allUnlocked: d.sbAll.checked,
+        noFaults: d.sbFaults.checked,
+        noFuel: d.sbCosts.checked,
+        noCosts: d.sbCosts.checked,
+        autoCable: d.sbAuto.checked,
+      };
+      this.actions.startSandbox(cfg);
+    });
+    d.sandboxContinue.addEventListener("click", () => this.actions.continueSandbox());
+    d.overlaySwitch.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-overlay]");
+      if (btn) this.actions.setOverlay(btn.dataset.overlay);
+    });
+    d.cableNavBtn.addEventListener("click", () => this.actions.toggleCable());
+    d.cableCancel.addEventListener("click", () => this.actions.toggleCable());
     this.dom.hallLive?.classList.add("live");
     $("#menu-btn").addEventListener("click", () => this.actions.openPause());
     $("#speed-btn").addEventListener("click", () => this.actions.cycleSpeed());
@@ -181,6 +226,14 @@ export class UI {
         this.actions.setMode(this.rackUid, modeBtn.dataset.mode);
         return;
       }
+      const bladeBtn = e.target.closest("[data-blade]");
+      if (bladeBtn) {
+        if (bladeBtn.dataset.blade === "add") this.actions.addBlade(this.rackUid);
+        else this.actions.removeBlade(this.rackUid);
+        return;
+      }
+      const cutBtn = e.target.closest("[data-cut]");
+      if (cutBtn) { this.actions.cutCable(cutBtn.dataset.cut); return; }
       const actBtn = e.target.closest("[data-act]");
       if (!actBtn) return;
       const act = actBtn.dataset.act;
@@ -198,6 +251,14 @@ export class UI {
       if (goBuild) { this.actions.openBuild("compute"); return; }
       const openCompany = e.target.closest("[data-company]");
       if (openCompany) { this.renderModal(); return; }
+      const goSites = e.target.closest("[data-sites]");
+      if (goSites) { this.modalKind = "sites"; this.sitePending = null; this.renderModal(); return; }
+      const sitePick = e.target.closest("[data-site]");
+      if (sitePick) { this.sitePending = sitePick.dataset.site; this.renderSites(); return; }
+      const siteYes = e.target.closest("[data-site-yes]");
+      if (siteYes) { const id = this.sitePending; this.sitePending = null; this.actions.relocateSite(id); return; }
+      const siteNo = e.target.closest("[data-site-no]");
+      if (siteNo) { this.sitePending = null; this.renderSites(); return; }
       const reset = e.target.closest("[data-reset]");
       if (reset) { this.renderResetConfirm(); return; }
       const resetYes = e.target.closest("[data-reset-yes]");
@@ -217,8 +278,10 @@ export class UI {
 
   /* ── start screen ─────────────────────────────────────────── */
   showStart(hasSave, meta = "") {
+    this.closeSandboxSetup();
     this.dom.start.classList.remove("hidden");
     this.dom.hud.classList.add("hidden");
+    this.setCableMode(false, null);
     if (hasSave) {
       this.dom.continueBtn.classList.remove("hidden");
       this.dom.continueMeta.textContent = meta;
@@ -235,6 +298,65 @@ export class UI {
     this.dom.start.classList.add("hidden");
     this.dom.hud.classList.remove("hidden");
     this.started = true;
+  }
+
+  /* ── sandbox setup ───────────────────────────────────────── */
+  openSandboxSetup() {
+    const d = this.dom;
+    if (!d.sbSite.options.length) {
+      d.sbSite.innerHTML = SITES.map((s) => `<option value="${s.id}">${esc(s.name)} · ${s.tag}</option>`).join("");
+    }
+    d.sbSite.value = "industrial";
+    d.sandboxSaveRow.classList.toggle("hidden", !this.sim.hasSandboxSave());
+    d.sandboxSetup.classList.remove("hidden");
+  }
+
+  closeSandboxSetup() {
+    this.dom?.sandboxSetup?.classList.add("hidden");
+  }
+
+  isSandboxSetupOpen() {
+    return !this.dom.sandboxSetup.classList.contains("hidden");
+  }
+
+  updateSite(site) {
+    if (!site) return;
+    const d = this.dom;
+    if (d.hallName) d.hallName.textContent = site.hall;
+    if (d.hallFacility) d.hallFacility.textContent = site.facility;
+    if (d.hallTag) d.hallTag.textContent = site.tag;
+    document.title = `${site.name} · HELIOS Data Center Tycoon`;
+  }
+
+  setSandbox(on, config = null) {
+    document.body.classList.toggle("sandbox-mode", !!on);
+    this.dom.modeBadge.classList.toggle("hidden", !on);
+    if (on) {
+      const auto = config?.autoCable ? "AUTO CABLE" : "MANUAL CABLE";
+      this.dom.modeBadge.textContent = `SANDBOX · ${auto}`;
+    }
+  }
+
+  setOverlayActive(kind) {
+    if (!this.dom.overlaySwitch) return;
+    for (const btn of this.dom.overlaySwitch.querySelectorAll("[data-overlay]")) {
+      btn.classList.toggle("active", btn.dataset.overlay === kind);
+    }
+  }
+
+  setCableMode(on, item = null) {
+    this.dom.cableBar.classList.toggle("hidden", !on);
+    this.dom.cableNavBtn.classList.toggle("active", !!on);
+    if (!on) {
+      this.dom.cableReadout.textContent = "Aim at a device within 12 m";
+      this.dom.cablePick.textContent = "";
+      return;
+    }
+    this.dom.cablePick.textContent = item ? `FROM · ${ITEMS[item.type].name}` : "FROM · —";
+  }
+
+  setCableReadout(text) {
+    if (this.dom.cableReadout.textContent !== text) this.dom.cableReadout.textContent = text;
   }
 
   showHud(show) {
@@ -509,6 +631,9 @@ export class UI {
 
   chipsFor(it) {
     if (it.cat === "compute" && it.tokens) return `<span class="kw-chip">${fmtKW(it.power)}</span><span class="cool-chip">${it.cooling === "liquid" ? "LIQUID" : "AIR"}</span>`;
+    if (it.node === "power") return `<span class="kw-chip">${it.ports} OUTLETS</span>`;
+    if (it.node === "liquid") return `<span class="cool-chip">${it.ports} PORTS · LIQUID</span>`;
+    if (it.node === "net") return `<span class="tier-chip">${it.ports} PORTS</span>`;
     if (it.cat === "power") return `<span class="kw-chip">${fmtKW(it.cap)}</span>`;
     if (it.cat === "cooling") return `<span class="cool-chip">${fmtKW(it.cap)} ${it.kind === "both" ? "" : it.kind.toUpperCase()}</span>`;
     if (it.cat === "network") return `<span class="tier-chip">${it.ports || 0} PORTS</span>`;
@@ -592,7 +717,10 @@ export class UI {
     if (isRack) {
       const train = item.mode === "train";
       const healthFactor = clamp(0.55 + item.health * 0.45, 0, 1);
-      const factor = item.online ? healthFactor * this.sim.stats.throttle : 0;
+      const bladeMax = this.sim.maxBlades(item);
+      const bladeCount = item.blades || 0;
+      const bladeCost = this.sim.bladeCost(item);
+      const factor = item.online ? healthFactor * this.sim.stats.throttle * this.sim.bladeFactor(item) : 0;
       const cash = (train ? d.trainCash : d.cash) * (1 + bonus) * factor;
       const toks = (d.tokens || 0) * factor;
       const trainRate = d.trainTokens * factor;
@@ -600,8 +728,8 @@ export class UI {
         <div class="stat-grid">
           <div class="stat"><span>${train ? "TRAINING OUTPUT" : "EST. REVENUE"}</span><b class="${factor > 0 ? "green" : "red"}">${train ? fmtNum(trainRate) + " tok/s" : fmtMoney(cash) + "/min"}</b></div>
           <div class="stat"><span>TOKENS PRODUCED</span><b class="cyan">${fmtNum(toks)}/s</b></div>
-          <div class="stat"><span>POWER DRAW</span><b>${fmtKW(d.power)}</b></div>
-          <div class="stat"><span>HEAT LOAD</span><b class="amber">${fmtKW(d.heat)}</b></div>
+          <div class="stat"><span>POWER DRAW</span><b>${fmtKW(this.sim.effPower(item))}</b></div>
+          <div class="stat"><span>HEAT LOAD</span><b class="amber">${fmtKW(this.sim.effHeat(item))}</b></div>
           <div class="stat"><span>NETWORK</span><b>${d.ports} port${d.ports > 1 ? "s" : ""}</b></div>
           <div class="stat"><span>PROJECT BONUS</span><b>${projBonus > 0 ? "+" + Math.round(projBonus * 100) + "%" : "—"}</b></div>
         </div>
@@ -624,12 +752,25 @@ export class UI {
           <div class="section-title"><span>CONDITION</span><span>${healthPct}%</span></div>
           <div class="wear-row"><div class="meter"><i style="width:${healthPct}%;background:${healthPct > 55 ? "linear-gradient(90deg,#2f9568,#61e0a2)" : healthPct > 30 ? "linear-gradient(90deg,#b98322,#f2c055)" : "linear-gradient(90deg,#a33b32,#ff6d5e)"}"></i></div><span>${healthPct > 80 ? "NOMINAL" : healthPct > 45 ? "WORN" : "SERVICE REQUIRED"}</span></div>
           ${item.fault ? `<div class="rack-notice critical">${icon("warning")} Fault logged on this unit. Repair it before it drags the hall down.</div>` : ""}
-          ${item.noPower ? `<div class="rack-notice critical">${icon("power")} Out of power range. Place a generator closer, or add one.</div>` : ""}
-          ${item.noCool ? `<div class="rack-notice critical">${icon("cooling")} No ${d.cooling} cooling in range. Extend the loop.</div>` : ""}
-          ${item.noNet ? `<div class="rack-notice critical">${icon("network")} No network link. Add a switch in range or free up ports.</div>` : ""}
+          ${item.noPower ? `<div class="rack-notice critical">${icon("power")} No power cable. Lay one from a generator, UPS or PDU. Press L.</div>` : ""}
+          ${item.noCool ? `<div class="rack-notice critical">${icon("cooling")} No ${d.cooling} coolant line. Lay one from a matching cooler or manifold.</div>` : ""}
+          ${item.noNet ? `<div class="rack-notice critical">${icon("network")} No network cable. Lay one to a switch or patch panel, or free up ports.</div>` : ""}
           ${this.sim.temp > 40 ? `<div class="rack-notice critical">${icon("temp")} Room at ${this.sim.temp.toFixed(1)} °C. Thermal throttling is active.</div>` : ""}
           ${this.sim.stats.powerRatio < 0.999 ? `<div class="rack-notice critical">${icon("power")} Grid overloaded: ${this.sim.stats.powerRatio * 100 | 0}% power delivered.</div>` : ""}
           ${!item.fault && !item.noPower && !item.noCool && !item.noNet && !item.hot && healthPct > 80 && this.sim.temp <= 40 ? `<div class="rack-notice ok">${icon("check")} All services nominal. The rack is earning.</div>` : ""}
+        </div>
+        <div class="rack-section">
+          <div class="section-title"><span>RACK LOADOUT · 42U</span><span>${bladeCount * 2}U USED · ${bladeMax - bladeCount} ${bladeMax - bladeCount === 1 ? "BAY" : "BAYS"} FREE</span></div>
+          <div class="loadout-bar"><i style="width:${clamp((bladeCount * 2 / 42) * 100, 0, 100)}%"></i></div>
+          <div class="blade-row">
+            ${Array.from({ length: bladeMax }, (_, i) => `<span class="blade-slot ${i < bladeCount ? "filled" : ""}">${i < bladeCount ? "●" : "+"}<small>2U</small></span>`).join("")}
+          </div>
+          <div class="loadout-stats"><span>OUTPUT <b>+${bladeCount * 18}%</b></span><span>DRAW <b>+${bladeCount * 7}%</b></span><span>FREE U <b>${42 - bladeCount * 2}U</b></span></div>
+          <div class="action-row">
+            <button class="btn ghost" data-blade="add" ${bladeCount >= bladeMax || this.sim.cash < bladeCost ? "disabled" : ""}>${icon("plus")} INSTALL BLADE · ${fmtMoney(bladeCost)}</button>
+            <button class="btn ghost" data-blade="remove" ${bladeCount > 0 ? "" : "disabled"}>REMOVE BLADE</button>
+          </div>
+          <div class="mini-note">Each 2U compute blade adds 18% output and 7% power draw. This chassis holds ${bladeMax}.</div>
         </div>`;
     } else if (isStorage) {
       const vaultOn = !item.noPower && !item.noNet;
@@ -667,6 +808,26 @@ export class UI {
           ${item.fault ? `<div class="rack-notice critical">${icon("warning")} Faulted. Output is cut in half until repaired.</div>` : `<div class="rack-notice ok">${icon("check")} No faults logged. Operating within spec.</div>`}
         </div>`;
     }
+
+    // Physical cable ledger for every device.
+    const attached = this.sim.cablesFor(item.uid);
+    const cableLen = attached.reduce((a, c) => a + (c.len || 0), 0);
+    const cableRows = attached.map((c) => {
+      const otherUid = c.a === item.uid ? c.b : c.a;
+      const other = this.sim.items.find((i) => i.uid === otherUid);
+      const info = { power: ["PWR", "power"], net: ["NET", "network"], cool: ["CLT", "cooling"] }[c.kind] || ["CBL", "network"];
+      return `<div class="cable-row">
+        <span class="cable-kind ${c.kind}">${info[0]}</span>
+        <span class="cable-to">${esc(other ? ITEMS[other.type].name : "unknown")}</span>
+        <span class="cable-len">${(c.len || 0).toFixed(1)} m</span>
+        <button class="cable-cut" data-cut="${c.id}" title="Cut cable">${icon("close")}</button>
+      </div>`;
+    }).join("");
+    body += `<div class="rack-section">
+      <div class="section-title"><span>CABLE LEDGER</span><span>${attached.length} LINK${attached.length === 1 ? "" : "S"} · ${cableLen.toFixed(1)} m</span></div>
+      ${cableRows || `<div class="rack-notice">${icon("network")} No cables attached. Press L to lay power, network or coolant lines.</div>`}
+      <div class="mini-note">Cables are physical. Cut a link here to isolate the device.</div>
+    </div>`;
 
     if (d.id === "workbench") {
       body += `<div class="rack-section"><div class="rack-notice ok">${icon("facility")} Service costs −30%. Unlocks the Mainframe T6 in the build catalog.</div></div>`;
@@ -724,6 +885,7 @@ export class UI {
     if (kind === "company") this.renderCompany();
     else if (kind === "projects") this.renderProjects();
     else if (kind === "codex") this.renderCodex();
+    else if (kind === "sites") this.renderSites();
   }
 
   renderCompany() {
@@ -756,12 +918,13 @@ export class UI {
       <div class="company-grid">
         <div class="company-col">
           <div class="card">
-            <div class="card-head">${icon("company")}<h3>Datacenter</h3><span class="head-right">HALL 01 · NEXUS</span></div>
+            <div class="card-head">${icon("company")}<h3>Datacenter</h3><span class="head-right">${esc(sim.site.hall)} · ${esc(sim.site.facility)}</span></div>
             <div class="kv-row"><span class="kv-icon">${icon("power")}</span><span class="kv-label">POWER</span><div class="meter ${powerRatio >= 1 ? "over" : ""}"><i style="width:${clamp(powerRatio * 100, 0, 100)}%;background:linear-gradient(90deg,#b98322,#f2c055)"></i></div><span class="kv-value ${powerRatio >= 0.95 ? "warn" : ""}">${fmtKW(s.powerUse)} / ${fmtKW(s.powerCap)}</span></div>
             <div class="kv-row"><span class="kv-icon">${icon("cooling")}</span><span class="kv-label">COOLING</span><div class="meter"><i style="width:${clamp(coolRatio * 100, 0, 100)}%;background:linear-gradient(90deg,#2b93a8,#5fe1f5)"></i></div><span class="kv-value ${coolRatio >= 0.95 ? "warn" : ""}">${fmtKW(s.coolUse.air + s.coolUse.liquid)} / ${fmtKW(s.coolCap.air + s.coolCap.liquid)}</span></div>
             <div class="kv-row"><span class="kv-icon">${icon("network")}</span><span class="kv-label">NETWORK</span><span class="kv-value">${s.portUse} / ${s.portCap} ports</span></div>
             <div class="kv-row"><span class="kv-icon">${icon("temp")}</span><span class="kv-label">HALL TEMP</span><span class="kv-value ${sim.temp > 40 ? "crit" : ""}">${sim.temp.toFixed(1)} °C</span></div>
-            <div class="kv-row"><span class="kv-icon">${icon("compute")}</span><span class="kv-label">LOCATION</span><span class="kv-value">Nexus Campus · Hall 01</span></div>
+            <div class="kv-row"><span class="kv-icon">${icon("compute")}</span><span class="kv-label">SITE</span><span class="kv-value">${esc(sim.site.name)}</span></div>
+            <div class="kv-row"><span class="kv-icon">${icon("cash")}</span><span class="kv-label">SITE RENT</span><span class="kv-value">${sim.stats.rent ? fmtMoney(sim.stats.rent) + " /min" : "—"}</span></div>
           </div>
           <div class="card">
             <div class="card-head">${icon("projects")}<h3>Level ${sim.level} · ${esc(lvl.name)}</h3><span class="head-right">${fmtNum(sim.xp)} XP</span></div>
@@ -779,6 +942,7 @@ export class UI {
             <div class="finance-rows">
               <div class="fin-row"><span>Compute revenue</span><b class="pos">+${fmtMoney(s.income)}</b></div>
               <div class="fin-row"><span>Generator fuel</span><b class="neg">−${fmtMoney(s.fuel)}</b></div>
+              <div class="fin-row"><span>Site rent</span><b class="neg">−${fmtMoney(s.rent)}</b></div>
               <div class="fin-row"><span>Project payouts</span><b>on completion</b></div>
               <div class="fin-row total"><span>Net</span><b>${s.net >= 0 ? "+" : "−"}${fmtMoney(Math.abs(s.net))}</b></div>
             </div>
@@ -795,6 +959,7 @@ export class UI {
               <div class="ap-progress"><div class="meter"><i style="width:${clamp(ocur / otarget * 100, 0, 100)}%;background:var(--amber)"></i></div></div>
               <div class="ap-labels" style="margin-top:5px"><span>${ocur} / ${otarget}</span><span>+${fmtMoney(obj.reward)}</span></div>` : `<div class="project-empty" style="padding:18px">${icon("check")} Every objective complete. Build your own storyline.</div>`}
             <div class="menu-options">
+              <button class="btn ghost" data-sites="1">SITES &amp; MAPS</button>
               <button class="btn ghost" data-reset="1">RESET COMPANY</button>
               <button class="btn ghost" data-company="1">REFRESH</button>
             </div>
@@ -905,8 +1070,10 @@ export class UI {
     }).join("");
 
     d.modalBody.innerHTML = `
-      <div class="info-strip" style="margin:0 0 12px">${icon("info")}<p><b>The loop.</b> Generation → power coverage → cooling coverage → network ports → racks → tokens → projects → cash → bigger racks. Capacity is shared across the hall; cable coverage is local.</p></div>
+      <div class="info-strip" style="margin:0 0 12px">${icon("info")}<p><b>The loop.</b> Generator → PDU → rack. Cooler → manifold → rack. Switch → patch panel → rack. Every link is a real cable with an endpoint and a length limit. Capacity is still shared across the site.</p></div>
+      <div class="info-strip" style="margin:0 0 12px">${icon("facility")}<p><b>Sites.</b> Press <b>G</b> to compare rent, fuel, cooling and contract pay. Moving sells the hardware at 55%; cash, level, XP, projects and owned sites stay.</p></div>
       <div class="codex-grid">${cats}</div>
+      <div class="info-strip" style="margin:12px 0 0">${icon("network")}<p><b>Cable rules.</b> Power 28 m · coolant 28 m · network 46 m. A PDU, manifold or patch panel extends the run and adds outlets. Cut a cable in the device inspector; press <b>L</b> to lay one from the crosshair.</p></div>
       <div style="margin-top:12px" class="card">
         <div class="card-head">${icon("build")}<h3>Field manual</h3><span class="head-right">CONTROLS</span></div>
         <div class="controls-grid">
@@ -917,9 +1084,76 @@ export class UI {
           <div><span>Rotate module</span><kbd>R</kbd></div>
           <div><span>Projects</span><kbd>P</kbd></div>
           <div><span>Company</span><kbd>O</kbd></div>
+          <div><span>Sites &amp; maps</span><kbd>G</kbd></div>
+          <div><span>Lay / cut cables</span><kbd>L</kbd></div>
+          <div><span>All cable overlays</span><kbd>1</kbd></div>
+          <div><span>Power overlay</span><kbd>2</kbd></div>
+          <div><span>Network overlay</span><kbd>3</kbd></div>
+          <div><span>Coolant overlay</span><kbd>4</kbd></div>
           <div><span>Free the cursor</span><kbd>ESC</kbd></div>
         </div>
       </div>`;
+  }
+
+  renderSites() {
+    const sim = this.sim;
+    const d = this.dom;
+    d.modalIcon.innerHTML = icon("facility");
+    d.modalTitle.textContent = "Sites & maps";
+    d.modalSub.textContent = "Six halls, one company. Pick where the next rack goes.";
+    d.modalMeta.innerHTML = `<span class="tier-chip">${sim.unlockedSites.length} / ${SITES.length} SITES</span>`;
+    const current = sim.site;
+    const refund = sim.items.reduce((a, item) => {
+      const it = ITEMS[item.type];
+      return a + Math.round((it.price + sim.bladeCost(item) * (item.blades || 0)) * 0.55);
+    }, 0);
+    const cards = SITES.map((site) => {
+      const here = site.id === sim.siteId;
+      const owned = sim.siteUnlocked(site.id);
+      const check = sim.canRelocate(site.id);
+      const locked = !owned && sim.level < site.level && !sim.allUnlocked;
+      const pending = this.sitePending === site.id;
+      const w = site.grid.maxX - site.grid.minX + 1;
+      const h = site.grid.maxZ - site.grid.minZ + 1;
+      const power = site.fuelMul === 1 ? "standard" : site.fuelMul < 1 ? `−${Math.round((1 - site.fuelMul) * 100)}% fuel` : `+${Math.round((site.fuelMul - 1) * 100)}% fuel`;
+      const income = site.incomeMul === 1 ? "standard pay" : site.incomeMul > 1 ? `+${Math.round((site.incomeMul - 1) * 100)}% pay` : `−${Math.round((1 - site.incomeMul) * 100)}% pay`;
+      const cool = site.coolMul === 1 ? "standard cooling" : site.coolMul > 1 ? `+${Math.round((site.coolMul - 1) * 100)}% cooling` : `−${Math.round((1 - site.coolMul) * 100)}% cooling`;
+      let foot = "";
+      if (here) {
+        foot = `<span class="site-current-tag">${icon("check")} CURRENT SITE</span>`;
+      } else if (locked) {
+        foot = `<button class="btn ghost" disabled>${icon("lock")} LEVEL ${site.level} REQUIRED</button>`;
+      } else if (pending) {
+        foot = `<div class="site-confirm">
+          <p>Sell <b>${sim.items.length}</b> installed unit${sim.items.length === 1 ? "" : "s"} for <b>${fmtMoney(refund)}</b> and move? Cash, level and site unlocks stay with the company.</p>
+          <div class="action-row">
+            <button class="btn ghost danger" data-site-yes="1">YES, MOVE</button>
+            <button class="btn ghost" data-site-no="1">KEEP SITE</button>
+          </div>
+        </div>`;
+      } else if (!check.ok) {
+        foot = `<button class="btn ghost" disabled>${icon("lock")} ${esc(check.reason)}</button>`;
+      } else {
+        foot = `<button class="btn ${owned ? "ghost" : "blue"}" data-site="${site.id}">${icon("arrow")} ${owned ? "MOVE · FREE" : "BUY &amp; MOVE · " + fmtMoney(site.price)}</button>`;
+      }
+      return `<article class="site-card ${here ? "current" : ""} ${pending ? "pending" : ""}">
+        <header><span class="site-tag">${esc(site.tag)}</span><span class="site-state">${here ? "ONLINE" : owned ? "OWNED" : locked ? "LOCKED" : "AVAILABLE"}</span></header>
+        <h3>${esc(site.name)}</h3>
+        <p>${esc(site.note)}</p>
+        <div class="site-stats">
+          <div><span>FLOOR</span><b>${w} × ${h} m</b></div>
+          <div><span>RENT</span><b>${fmtMoney(site.rent)} /min</b></div>
+          <div><span>ENERGY</span><b>${power}</b></div>
+          <div><span>CONTRACTS</span><b>${income}</b></div>
+          <div><span>COOLING</span><b>${cool}</b></div>
+          <div><span>MOVE COST</span><b>${owned ? "owned" : fmtMoney(site.price)}</b></div>
+        </div>
+        <footer>${foot}</footer>
+      </article>`;
+    }).join("");
+    d.modalBody.innerHTML = `
+      <div class="info-strip" style="margin:0 0 12px">${icon("info")}<p><b>Moving.</b> All racks, generators, cables and coolers at <b>${esc(current.name)}</b> are sold at 55% when you move. Cash, level, XP, projects and owned sites stay with the company.</p></div>
+      <div class="site-grid">${cards}</div>`;
   }
 
   renderResetConfirm() {

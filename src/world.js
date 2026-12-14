@@ -505,6 +505,46 @@ export function createWorld(scene) {
     plane(0.06, 0.9, markMat, x, 0.02, z, world, -Math.PI / 2);
   }
 
+  // Live site boundary: the leased build floor can change when the company
+  // relocates. The physical hall stays; this line marks the active grid.
+  const zoneGroup = new THREE.Group();
+  world.add(zoneGroup);
+  const zoneMat = new THREE.LineDashedMaterial({
+    color: 0x5fd8ff, dashSize: 0.42, gapSize: 0.24, transparent: true, opacity: 0.72,
+  });
+  world.setBuildBounds = (b) => {
+    for (const child of [...zoneGroup.children]) {
+      zoneGroup.remove(child);
+      child.geometry?.dispose?.();
+      child.material?.dispose?.();
+    }
+    const x0 = b.minX, x1 = b.maxX + 1, z0 = b.minZ, z1 = b.maxZ + 1;
+    const line = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(x0, 0.024, z0), new THREE.Vector3(x1, 0.024, z0),
+        new THREE.Vector3(x1, 0.024, z1), new THREE.Vector3(x0, 0.024, z1),
+      ]),
+      zoneMat,
+    );
+    line.computeLineDistances();
+    zoneGroup.add(line);
+    const tickMat = new THREE.MeshBasicMaterial({ color: 0x5fd8ff, transparent: true, opacity: 0.5, depthWrite: false });
+    for (const [x, z, w, d] of [[x0, z0, 1.2, 0.06], [x0, z0, 0.06, 1.2], [x1, z0, 1.2, 0.06], [x1, z0, 0.06, 1.2], [x0, z1, 1.2, 0.06], [x0, z1, 0.06, 1.2], [x1, z1, 1.2, 0.06], [x1, z1, 0.06, 1.2]]) {
+      const tick = new THREE.Mesh(new THREE.PlaneGeometry(w, d), tickMat);
+      tick.rotation.x = -Math.PI / 2;
+      tick.position.set(x + (w > d ? 0.6 : 0), 0.026, z + (d > w ? 0.6 : 0));
+      zoneGroup.add(tick);
+    }
+    // A small label at the south edge shows the active grid footprint.
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: floorTextTexture(`GRID ${x1 - x0} × ${z1 - z0} M`, "", "#5fd8ff", "center"),
+      transparent: true, opacity: 0.42, depthWrite: false,
+    }));
+    label.scale.set(4.6, 1.15, 1);
+    label.position.set((x0 + x1) / 2, 0.12, z1 + 0.45);
+    zoneGroup.add(label);
+  };
+
   // floor paint
   const addFloorText = (text, sub, x, z, w, color = "#d8a22b", ry = 0) => {
     const mat = new THREE.MeshBasicMaterial({
@@ -1023,7 +1063,7 @@ export function createWorld(scene) {
   };
 
   return {
-    world, colliders, update, updateDisplay, buildModeGrid,
+    world, colliders, update, updateDisplay, buildModeGrid, setBuildBounds: world.setBuildBounds,
     spawn: new THREE.Vector3(0, 1.7, 11.2),
     bounds: { x0: -17.5, x1: 17.5, z0: -13.5, z1: 13.5 },
     refs,

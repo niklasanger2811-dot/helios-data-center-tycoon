@@ -1,14 +1,18 @@
 import {
   ITEMS, START_CASH, LEVELS, levelForXp, contractScale, PROJECTS, OBJECTIVES,
+  SITES, DEFAULT_SITE, siteById,
 } from "./data.js";
-import { clamp, pick, rand, uid } from "./util.js";
+import { clamp, pick, uid } from "./util.js";
 
-export const GRID = {
-  minX: -16, maxX: 15, minZ: -9, maxZ: 9,
-  cell: 1,
-};
-
+export const GRID = { minX: -16, maxX: 15, minZ: -9, maxZ: 9, cell: 1 };
 export const SAVE_KEY = "helios_hall01_save_v1";
+export const SANDBOX_KEY = "helios_sandbox_save_v1";
+
+export const CABLE_INFO = {
+  power: { label: "Power", short: "PWR", color: "#f2b544", maxLen: 28 },
+  net: { label: "Network", short: "NET", color: "#5b8cff", maxLen: 46 },
+  cool: { label: "Coolant", short: "CLT", color: "#4fd8ef", maxLen: 28 },
+};
 
 const def = (item) => ITEMS[item.type];
 export const unitsOf = (item) => (def(item)?.tier === 6 ? 2 : 1);
@@ -18,9 +22,17 @@ export function footprint(type, rot) {
   return rot % 180 === 0 ? [w, d] : [d, w];
 }
 
+const isNode = (d) => !!d.node;
+const isPowerSource = (d) => d.cat === "power" && !d.node && (d.cap || 0) > 0;
+const isSwitch = (d) => d.cat === "network" && !d.node && (d.ports || 0) > 0;
+const isCooler = (d) => d.cat === "cooling" && !d.node && (d.cap || 0) > 0;
+
 export class Sim {
   constructor(hooks = {}) {
     this.hooks = hooks;
+    this.sandbox = null;
+    this.siteId = DEFAULT_SITE;
+    this.unlockedSites = [DEFAULT_SITE];
     this.reset();
   }
 
@@ -32,6 +44,7 @@ export class Sim {
     this.lifetimeTokens = 0;
     this.completedContracts = 0;
     this.items = [];
+    this.cables = [];
     this.contract = null;
     this.offers = [];
     this.objectiveIndex = 0;
@@ -45,21 +58,75 @@ export class Sim {
     this.faultGrace = 150;
     this.botClock = 0;
     this.links = [];
+    this.autoCable = true;
+    this.siteId = DEFAULT_SITE;
+    this.unlockedSites = [DEFAULT_SITE];
+    this.bounds = { ...siteById(DEFAULT_SITE).grid };
+    this.sandbox = null;
     this.stats = this.blankStats();
     for (let i = 0; i < 3; i++) this.offers.push(this.makeOffer());
     this.evaluate();
   }
+
+  get site() { return siteById(this.siteId); }
+  get saveKey() { return this.sandbox ? SANDBOX_KEY : SAVE_KEY; }
+  get isSandbox() { return !!this.sandbox; }
+  get allUnlocked() { return !!this.sandbox?.allUnlocked; }
 
   blankStats() {
     return {
       powerCap: 0, powerUse: 0, powerRatio: 1,
       coolCap: { air: 0, liquid: 0 }, coolUse: { air: 0, liquid: 0 },
       portCap: 0, portUse: 0, racks: 0, onlineRacks: 0, offlineRacks: 0,
-      income: 0, fuel: 0, net: 0, tokensRate: 0, trainingRate: 0,
+      income: 0, fuel: 0, rent: 0, net: 0, tokensRate: 0, trainingRate: 0,
       trainingRacks: 0, cloudRacks: 0, assetValue: 0,
       temp: 19, throttle: 1, airOver: 0, liquidOver: 0,
-      bonus: 0, projectBonus: 0, faults: 0,
+      bonus: 0, projectBonus: 0, faults: 0, cables: 0, cableLength: 0,
     };
+  }
+
+  /* ── site helpers ───────────────────────────────────────── */
+  siteUnlocked(id) {
+    return this.unlockedSites.includes(id) || this.allUnlocked;
+  }
+
+  canRelocate(id) {
+    const s = siteById(id);
+    if (!s) return { ok: false, reason: "Unknown site." };
+    if (id === this.siteId) return { ok: false, reason: "You already operate here." };
+    const owned = this.siteUnlocked(id);
+    if (owned) return { ok: true, owned: true, price: 0 };
+    if (this.level < s.level) {
+      return { ok: false, reason: `Unlocks at level ${s.level} · ${LEVELS[s.level - 1].name}` };
+    }
+    if (this.cash < s.price) return { ok: false, reason: "Not enough cash to buy this site." };
+    return { ok: true, owned: false, price: s.price };
+  }
+
+  relocate(id) {
+    const check = this.canRelocate(id);
+    if (!check.ok) return check;
+    const s = siteById(id);
+    let refund = 0;
+    for (const item of this.items) {
+      const d = def(item);
+      refund += Math.round((d.price + this.bladeCost(item) * (item.blades || 0)) * 0.55);
+    }
+    if (!check.owned) this.cash -= check.price;
+    this.cash += refund;
+    const previous = this.siteId;
+    this.items = [];
+    this.cables = [];
+    this.siteId = id;
+    this.bounds = { ...s.grid };
+    this.temp = 19;
+    this.tempTarget = 19;
+    if (!this.unlockedSites.includes(id)) this.unlockedSites.push(id);
+    this.evaluate();
+    this.hooks.onSiteChange?.(s, previous);
+    this.hooks.onTopologyChange?.();
+    this.hooks.onToast?.(`Moved to ${s.name} · −$${check.price.toLocaleString("en-US")} · +$${refund.toLocaleString("en-US")} hardware sale`, "build");
+    return { ok: true, site: s, refund, price: check.price };
   }
 
   /* ── helpers ─────────────────────────────────────────────── */
@@ -68,6 +135,7 @@ export class Sim {
   lockedReason(type) {
     const d = ITEMS[type];
     if (!d) return "Unknown module.";
+    if (this.allUnlocked) return null;
     if (this.level < d.level) {
       return `Unlocks at level ${d.level} · ${LEVELS[d.level - 1].name}`;
     }
@@ -84,8 +152,9 @@ export class Sim {
     if (lock) return { ok: false, reason: lock };
     if (this.cash < d.price) return { ok: false, reason: "Not enough cash." };
     const [fw, fd] = footprint(type, rot);
-    if (x < GRID.minX || z < GRID.minZ || x + fw - 1 > GRID.maxX || z + fd - 1 > GRID.maxZ) {
-      return { ok: false, reason: "Outside the buildable floor." };
+    const b = this.bounds;
+    if (x < b.minX || z < b.minZ || x + fw - 1 > b.maxX || z + fd - 1 > b.maxZ) {
+      return { ok: false, reason: "Outside this site's leased floor." };
     }
     const used = this.occupied();
     for (let ix = x; ix < x + fw; ix++) {
@@ -112,6 +181,237 @@ export class Sim {
     return { x: item.x + fw / 2, z: item.z + fd / 2, fw, fd };
   }
 
+  /* ── blades ──────────────────────────────────────────────── */
+  maxBlades(item) { return ITEMS[item.type]?.blades || 0; }
+  bladeCost(item) {
+    const d = def(item);
+    return Math.max(180, Math.round((d.price * 0.14) / 50) * 50);
+  }
+  bladeFactor(item) { return 1 + (item.blades || 0) * 0.18; }
+  bladePowerFactor(item) { return 1 + (item.blades || 0) * 0.07; }
+  effPower(item) { return (def(item)?.power || 0) * this.bladePowerFactor(item); }
+  effHeat(item) { return (def(item)?.heat || 0) * this.bladePowerFactor(item); }
+  bladeU(item) { return (item.blades || 0) * 2; }
+  addBlade(uidStr) {
+    const item = this.items.find((i) => i.uid === uidStr);
+    if (!item) return { ok: false, reason: "Not found." };
+    const max = this.maxBlades(item);
+    if (!max) return { ok: false, reason: "This unit has no free blade bays." };
+    if ((item.blades || 0) >= max) return { ok: false, reason: "All blade bays are full." };
+    const cost = this.bladeCost(item);
+    if (this.cash < cost) return { ok: false, reason: "Not enough cash." };
+    this.cash -= cost;
+    item.blades = (item.blades || 0) + 1;
+    this.addXp(cost * 0.4);
+    this.evaluate();
+    this.hooks.onRackChange?.(item);
+    this.hooks.onToast?.(`Blade installed in ${def(item).name} · −${this.moneyStr(cost)}`, "build");
+    return { ok: true, cost };
+  }
+  removeBlade(uidStr) {
+    const item = this.items.find((i) => i.uid === uidStr);
+    if (!item || !(item.blades > 0)) return { ok: false, reason: "No blade installed." };
+    const refund = Math.round(this.bladeCost(item) * 0.45);
+    item.blades -= 1;
+    this.cash += refund;
+    this.evaluate();
+    this.hooks.onRackChange?.(item);
+    this.hooks.onToast?.(`Blade removed · +${this.moneyStr(refund)}`, "sell");
+    return { ok: true, refund };
+  }
+
+  /* ── cable network ──────────────────────────────────────── */
+  cableKindBetween(a, b) {
+    if (!a || !b || a === b) return null;
+    const A = def(a);
+    const B = def(b);
+    if (!A || !B) return null;
+    const pair = (x, y) => {
+      // Power: source ↔ rack/PDU, PDU ↔ rack
+      if (isPowerSource(x) && (y.cat === "compute" || y.node === "power")) return "power";
+      if (x.node === "power" && y.cat === "compute") return "power";
+      // Network: switch ↔ rack/panel, panel ↔ rack
+      if (isSwitch(x) && (y.cat === "compute" || y.node === "net")) return "net";
+      if (x.node === "net" && y.cat === "compute") return "net";
+      // Coolant: cooler ↔ rack/manifold, manifold ↔ rack
+      if (isCooler(x) && y.cat === "compute" && y.cooling) {
+        const ok = x.kind === "both" || x.kind === y.cooling;
+        if (ok) return "cool";
+      }
+      if (isCooler(x) && y.node === "liquid") {
+        const ok = x.kind === "both" || x.kind === "liquid";
+        if (ok) return "cool";
+      }
+      if (x.node === "liquid" && y.cat === "compute" && y.cooling === "liquid") return "cool";
+      return null;
+    };
+    return pair(A, B) || pair(B, A);
+  }
+
+  cableLength(a, b) {
+    const ca = this.centerOf(a);
+    const cb = this.centerOf(b);
+    return Math.round((Math.abs(ca.x - cb.x) + Math.abs(ca.z - cb.z) + 1.2) * 10) / 10;
+  }
+
+  cablesFor(uidStr, kind = null) {
+    return this.cables.filter((c) => (c.a === uidStr || c.b === uidStr) && (!kind || c.kind === kind));
+  }
+
+  cableCount(item, kind) {
+    return this.cables.filter((c) => c.kind === kind && (c.a === item.uid || c.b === item.uid)).length;
+  }
+
+  cableSlots(item, kind) {
+    const d = def(item);
+    if (!d) return 0;
+    if (d.cat === "compute") return d.ports > 0 && kind === "net" ? 1 : kind === "net" ? 0 : 1;
+    // The uplink is a separate cable. An "8-outlet" PDU can feed 8 racks and a
+    // 24-port patch panel can feed 24 racks.
+    if (d.node) return (d.ports || 0) + 1;
+    if (kind === "net") return d.ports || 0;
+    return Infinity;
+  }
+
+  canConnect(aUid, bUid, silent = false) {
+    const a = this.items.find((i) => i.uid === aUid);
+    const b = this.items.find((i) => i.uid === bUid);
+    if (!a || !b) return { ok: false, reason: "Device not found." };
+    const kind = this.cableKindBetween(a, b);
+    if (!kind) return { ok: false, reason: "These two devices use different services. A cable will not fit." };
+    if (this.cables.some((c) => c.kind === kind &&
+      ((c.a === a.uid && c.b === b.uid) || (c.a === b.uid && c.b === a.uid)))) {
+      return { ok: false, reason: "These devices are already cabled." };
+    }
+    if (this.cableCount(a, kind) >= this.cableSlots(a, kind)) {
+      return { ok: false, reason: `${def(a).name} has no free ${CABLE_INFO[kind].label.toLowerCase()} ports.` };
+    }
+    if (this.cableCount(b, kind) >= this.cableSlots(b, kind)) {
+      return { ok: false, reason: `${def(b).name} has no free ${CABLE_INFO[kind].label.toLowerCase()} ports.` };
+    }
+    const len = this.cableLength(a, b);
+    if (len > CABLE_INFO[kind].maxLen) {
+      return { ok: false, reason: `Cable run is ${len.toFixed(1)} m; the limit is ${CABLE_INFO[kind].maxLen} m. Add a distribution node.` };
+    }
+    return { ok: true, kind, len, a, b };
+  }
+
+  connectCables(aUid, bUid) {
+    const check = this.canConnect(aUid, bUid);
+    if (!check.ok) return check;
+    const cable = { id: uid(), kind: check.kind, a: aUid, b: bUid, len: check.len };
+    this.cables.push(cable);
+    this.evaluate();
+    this.hooks.onTopologyChange?.();
+    this.hooks.onToast?.(`${CABLE_INFO[cable.kind].label} cable laid · ${cable.len.toFixed(1)} m`, "build");
+    return { ok: true, cable };
+  }
+
+  cutCable(id) {
+    const idx = this.cables.findIndex((c) => c.id === id);
+    if (idx < 0) return { ok: false, reason: "Cable not found." };
+    const cable = this.cables[idx];
+    this.cables.splice(idx, 1);
+    this.evaluate();
+    this.hooks.onTopologyChange?.();
+    this.hooks.onToast?.(`${CABLE_INFO[cable.kind].label} cable cut · ${cable.len.toFixed(1)} m recovered`, "sell");
+    return { ok: true };
+  }
+
+  nodeUplink(node, kind) {
+    if (node.fault) return null;
+    for (const cable of this.cablesFor(node.uid, kind)) {
+      const other = this.items.find((i) => i.uid === (cable.a === node.uid ? cable.b : cable.a));
+      if (!other || other.fault) continue;
+      const d = def(other);
+      if (kind === "power" && isPowerSource(d)) return other;
+      if (kind === "net" && isSwitch(d)) return other;
+      if (kind === "cool" && isCooler(d) &&
+          (d.kind === "both" || d.kind === "liquid")) return other;
+    }
+    return null;
+  }
+
+  resolveSource(item, kind) {
+    for (const cable of this.cablesFor(item.uid, kind)) {
+      const other = this.items.find((i) => i.uid === (cable.a === item.uid ? cable.b : cable.a));
+      if (!other || other.fault) continue;
+      const d = def(other);
+      if (kind === "power") {
+        if (isPowerSource(d)) return other;
+        if (d.node === "power" && this.nodeUplink(other, "power")) return other;
+      } else if (kind === "net") {
+        if (isSwitch(d)) return other;
+        if (d.node === "net" && this.nodeUplink(other, "net")) return other;
+      } else if (kind === "cool") {
+        if (isCooler(d) && (d.kind === "both" || d.kind === def(item).cooling)) return other;
+        if (d.node === "liquid" && this.nodeUplink(other, "cool")) return other;
+      }
+    }
+    return null;
+  }
+
+  autoWire(item) {
+    if (!this.autoCable) return 0;
+    const d = def(item);
+    let made = 0;
+    if (d.cat === "compute") {
+      if (this.autoConnectTo(item, "power")) made++;
+      if (d.cooling && this.autoConnectTo(item, "cool")) made++;
+      if ((d.ports || 0) > 0 && this.autoConnectTo(item, "net")) made++;
+    } else if (d.node === "power") {
+      if (this.autoConnectTo(item, "power")) made++;
+    } else if (d.node === "liquid") {
+      if (this.autoConnectTo(item, "cool")) made++;
+    } else if (d.node === "net") {
+      if (this.autoConnectTo(item, "net")) made++;
+    }
+    return made;
+  }
+
+  autoConnectTo(item, kind) {
+    const candidates = [];
+    const itemDef = def(item);
+    for (const other of this.items) {
+      if (other === item) continue;
+      const od = def(other);
+      // A distribution node needs an upstream provider, not another rack.
+      if (isNode(itemDef)) {
+        if (kind === "power" && !isPowerSource(od)) continue;
+        if (kind === "net" && !isSwitch(od)) continue;
+        if (kind === "cool" && !(isCooler(od) && (od.kind === "both" || od.kind === "liquid"))) continue;
+      }
+      // Prefer a distribution node that already has a working uplink. A dead
+      // PDU must not steal a rack from a live generator.
+      if (!isNode(itemDef)) {
+        if (kind === "power" && od.node === "power" && !this.nodeUplink(other, "power")) continue;
+        if (kind === "net" && od.node === "net" && !this.nodeUplink(other, "net")) continue;
+        if (kind === "cool" && od.node === "liquid" && !this.nodeUplink(other, "cool")) continue;
+      }
+      const check = this.canConnect(item.uid, other.uid);
+      if (!check.ok || check.kind !== kind) continue;
+      const ca = this.centerOf(item);
+      const cb = this.centerOf(other);
+      candidates.push({ other, dist: Math.abs(ca.x - cb.x) + Math.abs(ca.z - cb.z) });
+    }
+    candidates.sort((a, b) => a.dist - b.dist);
+    for (const c of candidates) {
+      const ok = this.canConnect(item.uid, c.other.uid);
+      if (!ok.ok) continue;
+      this.cables.push({ id: uid(), kind: ok.kind, a: item.uid, b: c.other.uid, len: ok.len });
+      return true;
+    }
+    return false;
+  }
+
+  autoWireAll() {
+    if (!this.autoCable) return;
+    // Providers and nodes first, then the consumers.
+    for (const item of this.items) if (isNode(def(item))) this.autoWire(item);
+    for (const item of this.items) if (def(item).cat === "compute") this.autoWire(item);
+  }
+
+  /* ── coverage helpers kept for catalog / legacy ─────────── */
   countProviders(item, cat, kind = null) {
     const c = this.centerOf(item);
     let n = 0;
@@ -119,16 +419,10 @@ export class Sim {
       if (other === item) continue;
       const d = def(other);
       if (d.cat !== cat) continue;
-      if (kind) {
-        const ok = d.kind === kind || d.kind === "both";
-        if (!ok) continue;
-      }
-      if (cat === "power" && (d.cap || 0) <= 0) continue;
-      if (cat === "cooling" && (d.cap || 0) <= 0) continue;
-      if (cat === "network" && (d.ports || 0) <= 0) continue;
+      if (kind && !(d.kind === kind || d.kind === "both")) continue;
+      if (!(d.cap > 0 || d.ports > 0)) continue;
       const o = this.centerOf(other);
-      const dist = Math.hypot(o.x - c.x, o.z - c.z);
-      if (dist <= (d.range || 0)) n++;
+      if (Math.hypot(o.x - c.x, o.z - c.z) <= (d.range || 0)) n++;
     }
     return n;
   }
@@ -141,10 +435,7 @@ export class Sim {
       if (other === item) continue;
       const d = def(other);
       if (d.cat !== cat) continue;
-      if (kind) {
-        const ok = d.kind === kind || d.kind === "both";
-        if (!ok) continue;
-      }
+      if (kind && !(d.kind === kind || d.kind === "both")) continue;
       if (!(d.cap > 0 || d.ports > 0)) continue;
       const o = this.centerOf(other);
       const dist = Math.hypot(o.x - c.x, o.z - c.z);
@@ -187,9 +478,12 @@ export class Sim {
   /* ── model check ─────────────────────────────────────────── */
   evaluate() {
     const s = this.blankStats();
+    const site = this.site;
     s.temp = this.temp;
     s.bonus = this.bonusRevenue();
     s.projectBonus = this.bonusProject();
+    s.cables = this.cables.length;
+    s.cableLength = this.cables.reduce((a, c) => a + (c.len || 0), 0);
 
     const computeItems = [];
     let fuelCap = 0;
@@ -197,80 +491,70 @@ export class Sim {
 
     for (const item of this.items) {
       const d = def(item);
-      s.assetValue += d.price;
+      s.assetValue += d.price + this.bladeCost(item) * (item.blades || 0);
       if (item.fault) s.faults++;
 
       if (d.cat === "power") {
         s.powerCap += this.powerCapOf(item);
-        fuelCap += d.cap || 0;
-        fuelWeighted += (d.fuel || 0) * (d.cap || 0);
+        if (!d.node) {
+          fuelCap += d.cap || 0;
+          fuelWeighted += (d.fuel || 0) * (d.cap || 0);
+        }
         continue;
       }
       if (d.cat === "cooling") {
-        const cap = this.coolCapOf(item);
+        const cap = this.coolCapOf(item) * (site.coolMul || 1);
         if (d.kind === "air" || d.kind === "both") s.coolCap.air += cap;
         if (d.kind === "liquid" || d.kind === "both") s.coolCap.liquid += cap;
       }
       if (d.cat === "network") s.portCap += this.portCapOf(item);
 
-      if (d.cat !== "compute") s.powerUse += d.power || 0;
+      if (d.cat !== "compute") s.powerUse += this.effPower(item);
       if (d.cat === "compute") {
         computeItems.push(item);
         if ((d.tokens || 0) > 0) s.racks += unitsOf(item);
       }
     }
 
-    // connectivity + heat per compute unit
+    // Physical connections: a rack is only linked when a cable reaches a
+    // provider, or a distribution node that has its own uplink.
     const links = [];
-    const netLinks = new Map();
     for (const item of computeItems) {
       const d = def(item);
-      item.noPower = !this.nearestProvider(item, "power");
-      if (!item.noPower) {
-        const p = this.nearestProvider(item, "power");
+      const p = this.resolveSource(item, "power");
+      item.noPower = !p;
+      if (p) {
+        s.powerUse += this.effPower(item);
         links.push({ from: p.uid, to: item.uid, kind: "power" });
       }
 
-      const needsNet = (d.ports || 0) > 0;
       item.noNet = false;
-      if (needsNet) {
-        const n = this.nearestProvider(item, "network");
+      if ((d.ports || 0) > 0) {
+        const n = this.resolveSource(item, "net");
         if (!n) item.noNet = true;
         else {
-          s.portUse += d.ports || 1;
-          netLinks.set(item.uid, n.uid);
+          // One cable equals one switch/panel port, even for a 2-rack mainframe.
+          s.portUse += 1;
+          links.push({ from: n.uid, to: item.uid, kind: "net" });
         }
       }
 
       item.noCool = false;
       if (d.cooling) {
-        const c = this.nearestProvider(item, "cooling", d.cooling);
+        const c = this.resolveSource(item, "cool");
         if (!c) item.noCool = true;
         else {
-          if (!item.noPower) s.coolUse[d.cooling] += d.heat || 0;
+          if (!item.noPower) s.coolUse[d.cooling] += this.effHeat(item);
           links.push({ from: c.uid, to: item.uid, kind: d.cooling === "liquid" ? "liquid" : "air" });
         }
       }
     }
-
-    // powered units draw from the bus; unpowered units are physically isolated
-    for (const item of computeItems) {
-      if (!item.noPower) s.powerUse += def(item).power || 0;
+    for (const item of this.items) {
+      const d = def(item);
+      if (d.node === "net" && this.nodeUplink(item, "net")) s.portUse += 1;
     }
+
     s.powerRatio = s.powerUse > 0 && s.powerCap < s.powerUse ? clamp(s.powerCap / s.powerUse, 0, 1) : 1;
-
-    // port overflow: last racks in build order lose their link
-    if (s.portUse > s.portCap) {
-      let left = s.portCap;
-      for (const item of computeItems) {
-        const d = def(item);
-        if (!d.ports) continue;
-        if (!netLinks.has(item.uid)) continue;
-        if (left >= d.ports) left -= d.ports;
-        else { netLinks.delete(item.uid); item.noNet = true; }
-      }
-    }
-    for (const [to, from] of netLinks) links.push({ from, to, kind: "net" });
     this.links = links;
 
     // thermal model
@@ -298,12 +582,11 @@ export class Sim {
       else s.offlineRacks += unitsOf(item);
     }
 
-    // income + rates
     for (const item of computeItems) {
       const d = def(item);
       if (!item.online || !d.tokens) continue;
       const health = clamp(0.55 + item.health * 0.45, 0, 1);
-      const factor = health * s.powerRatio * thermal;
+      const factor = health * s.powerRatio * thermal * this.bladeFactor(item);
       const train = item.mode === "train";
       s.income += (train ? d.trainCash : d.cash) * factor;
       s.tokensRate += (d.tokens || 0) * factor;
@@ -316,9 +599,11 @@ export class Sim {
     s.onlineRacks = Math.max(0, racksUnitsOnline);
     s.temp = this.temp;
     s.throttle = thermal * s.powerRatio;
-    s.income *= 1 + s.bonus;
-    s.fuel = s.powerUse * (fuelCap > 0 ? fuelWeighted / fuelCap : 0);
-    s.net = s.income - s.fuel;
+    s.income *= (1 + s.bonus) * (site.incomeMul || 1);
+    const fuelRate = s.powerUse * (fuelCap > 0 ? fuelWeighted / fuelCap : 0);
+    s.fuel = this.sandbox?.noFuel ? 0 : fuelRate * (site.fuelMul || 1);
+    s.rent = this.sandbox?.noCosts || this.items.length === 0 ? 0 : site.rent;
+    s.net = s.income - s.fuel - s.rent;
     this.stats = s;
     return s;
   }
@@ -333,13 +618,18 @@ export class Sim {
     const item = {
       uid: uid(), type, x, z, rot: ((rot % 360) + 360) % 360,
       mode: d.tokens > 0 ? "cloud" : "idle",
-      health: 1, fault: false, faultAt: 0,
+      health: 1, fault: false, faultAt: 0, blades: 0,
     };
     this.items.push(item);
+    this.autoWire(item);
     this.evaluate();
     this.hooks.onPlaced?.(item);
     this.hooks.onTopologyChange?.();
-    this.hooks.onToast?.(`${d.name} installed · −${this.moneyStr(d.price)}`, "build");
+    const unlinked = d.cat === "compute" && (item.noPower || item.noCool || item.noNet);
+    this.hooks.onToast?.(
+      `${d.name} installed · −${this.moneyStr(d.price)}` + (unlinked ? " · cable run needed" : ""),
+      unlinked ? "warn" : "build",
+    );
     return { ok: true, item };
   }
 
@@ -348,13 +638,10 @@ export class Sim {
     if (idx < 0) return { ok: false, reason: "Not found." };
     const item = this.items[idx];
     const d = def(item);
-    const value = Math.round(d.price * 0.55 * (0.85 + item.health * 0.15));
-    if (d.cat === "facility" && d.requires) {
-      // removing a dependency is allowed; dependents still stand
-    }
+    const value = Math.round((d.price + this.bladeCost(item) * (item.blades || 0)) * 0.55 * (0.85 + item.health * 0.15));
     this.items.splice(idx, 1);
+    this.cables = this.cables.filter((c) => c.a !== item.uid && c.b !== item.uid);
     this.cash += value;
-    this.addXp(0);
     this.evaluate();
     this.hooks.onTopologyChange?.();
     this.hooks.onToast?.(`${d.name} sold · +${this.moneyStr(value)}`, "sell");
@@ -367,12 +654,13 @@ export class Sim {
     const d = def(item);
     if (!d.upgrade) return { ok: false, reason: "This rack is at its final tier." };
     const next = ITEMS[d.upgrade];
-    if (this.level < next.level) return { ok: false, reason: `Next tier unlocks at level ${next.level}.` };
-    if (next.requires && !this.items.some((i) => i.type === next.requires)) {
+    if (!this.allUnlocked && this.level < next.level) return { ok: false, reason: `Next tier unlocks at level ${next.level}.` };
+    if (!this.allUnlocked && next.requires && !this.items.some((i) => i.type === next.requires)) {
       return { ok: false, reason: `Needs a ${ITEMS[next.requires].name}.` };
     }
     const [nfw, nfd] = footprint(next.id, item.rot);
-    if (item.x < GRID.minX || item.z < GRID.minZ || item.x + nfw - 1 > GRID.maxX || item.z + nfd - 1 > GRID.maxZ) {
+    const b = this.bounds;
+    if (item.x < b.minX || item.z < b.minZ || item.x + nfw - 1 > b.maxX || item.z + nfd - 1 > b.maxZ) {
       return { ok: false, reason: "Not enough floor space for the larger chassis." };
     }
     const oldCells = new Set();
@@ -392,6 +680,7 @@ export class Sim {
     this.addXp(cost * 0.6);
     item.type = next.id;
     item.health = Math.min(1, item.health + 0.15);
+    item.blades = Math.min(item.blades || 0, next.blades || 0);
     if (item.mode === "idle" && next.tokens > 0) item.mode = "cloud";
     this.evaluate();
     this.hooks.onTopologyChange?.();
@@ -529,6 +818,7 @@ export class Sim {
 
   /* ── faults, wear, clock ─────────────────────────────────── */
   triggerFault() {
+    if (this.sandbox?.noFaults) return;
     const pool = this.items.filter((i) => ["power", "cooling"].includes(def(i).cat) && !i.fault);
     if (!pool.length) return;
     const item = pick(pool);
@@ -549,22 +839,21 @@ export class Sim {
 
     this.evaluate();
 
-    // room temperature inertia
     this.temp += (this.tempTarget - this.temp) * Math.min(1, dt * 0.22);
     this.temp = clamp(this.temp, 18, 60);
 
-    // wear
-    for (const item of this.items) {
-      const d = def(item);
-      if (d.cat !== "compute" || !d.tokens) continue;
-      if (item.online) item.health = clamp(item.health - dt * 0.0035, 0.08, 1);
+    if (!this.sandbox?.noFaults) {
+      for (const item of this.items) {
+        const d = def(item);
+        if (d.cat !== "compute" || !d.tokens) continue;
+        if (item.online) item.health = clamp(item.health - dt * 0.0035, 0.08, 1);
+      }
     }
 
-    // income, tokens, contract
     const sec = dt / 60;
     const earned = this.stats.income * sec;
     this.cash += earned;
-    this.cash = Math.max(0, this.cash - this.stats.fuel * sec);
+    this.cash = Math.max(0, this.cash - (this.stats.fuel + this.stats.rent) * sec);
     this.tokens += this.stats.tokensRate * dt;
     this.lifetimeTokens += this.stats.tokensRate * dt;
     this.addXp(earned * 0.55);
@@ -577,7 +866,6 @@ export class Sim {
       }
     }
 
-    // objectives
     let guard = 0;
     while (this.objective() && guard++ < 4) {
       const [cur, target] = this.objectiveProgress();
@@ -591,14 +879,11 @@ export class Sim {
       this.hooks.onObjective?.(o);
     }
 
-    // random facility faults (after grace)
-    if (this.time > this.faultGrace && !this.fault && this.items.length >= 6) {
+    if (!this.sandbox?.noFaults && this.time > this.faultGrace && !this.fault && this.items.length >= 6) {
       if (Math.random() < dt / 150) this.triggerFault();
     }
 
-    // bots fix things
     if (this.hasBot()) {
-      // auto-repair a fault after 18 s
       for (const item of this.items) {
         if (item.fault && this.time - item.faultAt > 18) {
           item.fault = false;
@@ -621,7 +906,6 @@ export class Sim {
       }
     }
 
-    // cache status for UI
     this.evaluate();
   }
 
@@ -636,35 +920,67 @@ export class Sim {
     if (s.powerRatio < 0.999) alerts.push({ severity: "critical", title: "Grid overload", sub: "Add generation or shed load", kind: "power" });
     if (s.temp > 40) alerts.push({ severity: s.temp > 48 ? "critical" : "warn", title: "Thermal throttle", sub: `${s.temp.toFixed(0)} °C · add cooling`, kind: "cooling" });
     const noCool = this.items.filter((i) => i.noCool).length;
-    if (noCool) alerts.push({ severity: "warn", title: `${noCool} rack${noCool > 1 ? "s" : ""} without cooling`, sub: "Add a cooler in range", kind: "cooling" });
+    if (noCool) alerts.push({ severity: "warn", title: `${noCool} rack${noCool > 1 ? "s" : ""} without coolant`, sub: "Lay a coolant cable from a cooler", kind: "cooling" });
     const noPower = this.items.filter((i) => i.noPower).length;
-    if (noPower) alerts.push({ severity: "warn", title: `${noPower} module${noPower > 1 ? "s" : ""} off-grid`, sub: "Extend power coverage", kind: "power" });
+    if (noPower) alerts.push({ severity: "warn", title: `${noPower} module${noPower > 1 ? "s" : ""} off-grid`, sub: "Lay a power cable from a source or PDU", kind: "power" });
     const noNet = this.items.filter((i) => i.noNet).length;
-    if (noNet) alerts.push({ severity: "warn", title: `${noNet} link${noNet > 1 ? "s" : ""} down`, sub: "Free ports or a closer switch", kind: "network" });
+    if (noNet) alerts.push({ severity: "warn", title: `${noNet} link${noNet > 1 ? "s" : ""} down`, sub: "Lay a network cable to a switch or patch panel", kind: "network" });
     const worn = this.items.filter((i) => def(i).cat === "compute" && def(i).tokens && i.health < 0.3).length;
     if (worn) alerts.push({ severity: "warn", title: `${worn} rack${worn > 1 ? "s" : ""} need service`, sub: "Inspect with E", kind: "compute" });
+    if (s.net < 0) alerts.push({ severity: "warn", title: "Negative cash flow", sub: `${this.moneyStr(s.net)}/min · rent and fuel`, kind: "cash" });
     return alerts;
   }
 
   moneyStr(v) {
+    if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
     if (v >= 1e6) return "$" + (v / 1e6).toFixed(2) + "M";
     return "$" + Math.round(v).toLocaleString("en-US");
   }
 
-  /* ── persistence ─────────────────────────────────────────── */
+  /* ── sandbox & persistence ───────────────────────────────── */
+  startSandbox(config = {}) {
+    this.reset();
+    this.sandbox = {
+      allUnlocked: config.allUnlocked !== false,
+      noFaults: config.noFaults !== false,
+      noFuel: config.noFuel !== false,
+      noCosts: config.noCosts !== false,
+      autoCable: config.autoCable !== false,
+    };
+    this.autoCable = this.sandbox.autoCable;
+    this.cash = config.startCash === "unlimited" ? 1e9 : Math.max(10000, Number(config.startCash) || 1e6);
+    this.xp = this.sandbox.allUnlocked ? 6500000 : 0;
+    this.level = this.sandbox.allUnlocked ? 12 : 1;
+    this.siteId = config.siteId && siteById(config.siteId) ? config.siteId : DEFAULT_SITE;
+    this.unlockedSites = SITES.map((s) => s.id);
+    this.bounds = { ...this.site.grid };
+    this.offers = [this.makeOffer(), this.makeOffer(), this.makeOffer()];
+    this.evaluate();
+    this.save();
+    return true;
+  }
+
+  hasSandboxSave() {
+    try { return !!localStorage.getItem(SANDBOX_KEY); } catch { return false; }
+  }
+
   serialize() {
     return {
-      v: 1, cash: this.cash, xp: this.xp, level: this.level, tokens: this.tokens,
+      v: 2, mode: this.sandbox ? "sandbox" : "career", sandbox: this.sandbox,
+      siteId: this.siteId, unlockedSites: this.unlockedSites,
+      cash: this.cash, xp: this.xp, level: this.level, tokens: this.tokens,
       lifetimeTokens: this.lifetimeTokens, completedContracts: this.completedContracts,
-      items: this.items.map(({ uid: id, type, x, z, rot, mode, health, fault }) => ({ id, type, x, z, rot, mode, health, fault })),
+      items: this.items.map(({ uid: id, type, x, z, rot, mode, health, fault, blades }) => ({ id, type, x, z, rot, mode, health, fault, blades: blades || 0 })),
+      cables: this.cables,
       offers: this.offers, contract: this.contract, objectiveIndex: this.objectiveIndex,
       completedObjectives: this.completedObjectives, time: this.time, temp: this.temp,
+      autoCable: this.autoCable,
     };
   }
 
   save() {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.serialize()));
+      localStorage.setItem(this.saveKey, JSON.stringify(this.serialize()));
       return true;
     } catch { return false; }
   }
@@ -673,23 +989,36 @@ export class Sim {
     try { return !!localStorage.getItem(SAVE_KEY); } catch { return false; }
   }
 
-  load() {
+  load(mode = this.sandbox ? "sandbox" : "career") {
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
+      const key = mode === "sandbox" ? SANDBOX_KEY : SAVE_KEY;
+      const raw = localStorage.getItem(key);
       if (!raw) return false;
       const data = JSON.parse(raw);
-      if (!data || data.v !== 1 || !Array.isArray(data.items)) return false;
-      this.cash = Number.isFinite(Number(data.cash)) ? Number(data.cash) : START_CASH;
+      if (!data || !Array.isArray(data.items)) return false;
+      this.sandbox = mode === "sandbox" ? {
+        allUnlocked: true, noFaults: true, noFuel: true, noCosts: true, autoCable: true,
+        ...(data.sandbox || {}),
+      } : null;
+      this.cash = Number.isFinite(Number(data.cash)) ? Number(data.cash) : (mode === "sandbox" ? 1e6 : START_CASH);
       this.xp = Number(data.xp) || 0;
       this.level = clamp(Number(data.level) || levelForXp(this.xp).n, 1, 12);
       this.tokens = Number(data.tokens) || 0;
       this.lifetimeTokens = Number(data.lifetimeTokens) || 0;
       this.completedContracts = Number(data.completedContracts) || 0;
+      this.siteId = data.siteId && siteById(data.siteId) ? data.siteId : DEFAULT_SITE;
+      this.unlockedSites = Array.isArray(data.unlockedSites) && data.unlockedSites.length
+        ? data.unlockedSites.filter((id) => siteById(id)) : [DEFAULT_SITE];
+      if (!this.unlockedSites.includes(DEFAULT_SITE)) this.unlockedSites.unshift(DEFAULT_SITE);
+      this.bounds = { ...this.site.grid };
       this.items = data.items.filter((i) => ITEMS[i.type]).map((i) => ({
         uid: i.id || uid(), type: i.type, x: i.x, z: i.z, rot: i.rot || 0,
         mode: i.mode || "cloud", health: typeof i.health === "number" ? i.health : 1,
-        fault: !!i.fault, faultAt: 0,
+        fault: !!i.fault, faultAt: 0, blades: clamp(Number(i.blades) || 0, 0, ITEMS[i.type].blades || 0),
       }));
+      this.cables = Array.isArray(data.cables)
+        ? data.cables.filter((c) => this.items.some((i) => i.uid === c.a) && this.items.some((i) => i.uid === c.b))
+        : [];
       this.offers = (data.offers || []).slice(0, 3);
       while (this.offers.length < 3) this.offers.push(this.makeOffer());
       this.contract = data.contract || null;
@@ -698,13 +1027,16 @@ export class Sim {
       this.time = Number(data.time) || 0;
       this.temp = Number(data.temp) || 19;
       this.speed = 1;
+      this.autoCable = data.autoCable !== false;
       this.fault = this.items.find((i) => i.fault) ? { uid: this.items.find((i) => i.fault).uid } : null;
+      // v1 saves and old cable-less builds: create physical cables once.
+      if (data.v < 2 || !Array.isArray(data.cables)) this.autoWireAll();
       this.evaluate();
       return true;
     } catch { return false; }
   }
 
   clearSave() {
-    try { localStorage.removeItem(SAVE_KEY); } catch { /* noop */ }
+    try { localStorage.removeItem(this.saveKey); } catch { /* noop */ }
   }
 }

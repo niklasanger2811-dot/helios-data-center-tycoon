@@ -9,6 +9,53 @@ export const COMPANY = {
 
 export const START_CASH = 45000;
 
+/**
+ * Playable sites. Each site has its own buildable floor, rent and operating
+ * conditions. The company keeps its cash, XP and level when it moves; the
+ * hardware is sold and rebuilt on site.
+ */
+export const SITES = [
+  {
+    id: "industrial", name: "Nexus Campus · Hall 01", short: "Nexus Hall 01", hall: "HALL 01",
+    facility: "NEXUS CAMPUS", level: 1, price: 0, rent: 18, fuelMul: 1, coolMul: 1, incomeMul: 1,
+    grid: { minX: -16, maxX: 15, minZ: -9, maxZ: 9 },
+    tag: "INDUSTRIAL HALL", note: "The original hall. Room for a full row of racks and every service.",
+  },
+  {
+    id: "garage", name: "Garage · Unit 7", short: "Garage Unit 7", hall: "BAY 07",
+    facility: "GARAGE WORKSHOP", level: 1, price: 12000, rent: 6, fuelMul: 0.8, coolMul: 1.05, incomeMul: 0.92,
+    grid: { minX: -8, maxX: 7, minZ: -5, maxZ: 4 },
+    tag: "SMALL SITE", note: "Cheap rent, cheap fuel, tight floor. A good place for a focused pod.",
+  },
+  {
+    id: "serverroom", name: "Riverside · Server Room B", short: "Riverside B", hall: "ROOM B",
+    facility: "RIVERSIDE WORKS", level: 2, price: 40000, rent: 11, fuelMul: 0.9, coolMul: 1.08, incomeMul: 1,
+    grid: { minX: -11, maxX: 10, minZ: -6, maxZ: 6 },
+    tag: "SMALL SERVER ROOM", note: "A proper room with better power and a little more room to grow.",
+  },
+  {
+    id: "colo", name: "Ironline · Colocation Hall", short: "Ironline Colo", hall: "HALL C",
+    facility: "IRONLINE COLO", level: 5, price: 160000, rent: 85, fuelMul: 1.15, coolMul: 1.1, incomeMul: 1.18,
+    grid: { minX: -16, maxX: 15, minZ: -9, maxZ: 9 },
+    tag: "COLOCATION", note: "Premium space. Higher rent and fuel, but customers pay more for the address.",
+  },
+  {
+    id: "campus", name: "Helios Campus · West Hall", short: "West Campus", hall: "WEST HALL",
+    facility: "HELIOS CAMPUS", level: 7, price: 420000, rent: 210, fuelMul: 1.05, coolMul: 1.18, incomeMul: 1.32,
+    grid: { minX: -16, maxX: 15, minZ: -9, maxZ: 9 },
+    tag: "OWN CAMPUS", note: "Your own campus hall. Strong cooling and top-tier customer contracts.",
+  },
+  {
+    id: "highdensity", name: "Aurora · High-Density Lab", short: "Aurora HPC", hall: "LAB 09",
+    facility: "AURORA LABS", level: 9, price: 900000, rent: 360, fuelMul: 0.85, coolMul: 1.3, incomeMul: 1.5,
+    grid: { minX: -12, maxX: 11, minZ: -7, maxZ: 6 },
+    tag: "HIGH DENSITY", note: "Own power, strongest cooling and the richest AI contracts. Floor space is scarce.",
+  },
+];
+
+export const DEFAULT_SITE = "industrial";
+export const siteById = (id) => SITES.find((s) => s.id === id) || SITES[0];
+
 export const CATEGORIES = [
   { id: "compute", label: "Compute", short: "Racks", accent: "#f2b544", hint: "Turn power and cool air into compute." },
   { id: "power", label: "Power", short: "Power", accent: "#e2b33c", hint: "Every watt in the hall starts here." },
@@ -30,6 +77,7 @@ export const ITEMS = {
   /* ── COMPUTE ─────────────────────────────────────────────── */
   starter: {
     id: "starter", name: "Starter rack", cat: "compute", model: "starter", tier: 1,
+    blades: 3,
     price: 2000, level: 1, size: [1, 1], sub: "Rack · T1", accent: "#f2b544",
     power: 0.65, heat: 0.65, cooling: "air", ports: 1,
     tokens: 40, cash: 65, trainTokens: 110, trainCash: 16,
@@ -39,6 +87,7 @@ export const ITEMS = {
   },
   standard: {
     id: "standard", name: "Standard rack", cat: "compute", model: "standard", tier: 2,
+    blades: 4,
     price: 4500, level: 2, size: [1, 1], sub: "Rack · T2", accent: "#8bd450",
     power: 1.2, heat: 1.14, cooling: "air", ports: 1,
     tokens: 70, cash: 135, trainTokens: 190, trainCash: 34,
@@ -48,6 +97,7 @@ export const ITEMS = {
   },
   enterprise: {
     id: "enterprise", name: "Enterprise rack", cat: "compute", model: "enterprise", tier: 3,
+    blades: 6,
     price: 12000, level: 3, size: [1, 1], sub: "Rack · T3", accent: "#5b8cff",
     power: 2.0, heat: 1.8, cooling: "air", ports: 1,
     tokens: 115, cash: 270, trainTokens: 300, trainCash: 70,
@@ -57,6 +107,7 @@ export const ITEMS = {
   },
   hpc: {
     id: "hpc", name: "HPC rack", cat: "compute", model: "hpc", tier: 4,
+    blades: 8,
     price: 30000, level: 5, size: [1, 1], sub: "Rack · T4 · Liquid", accent: "#39d0e8",
     power: 3.5, heat: 2.98, cooling: "liquid", ports: 1,
     tokens: 185, cash: 560, trainTokens: 480, trainCash: 145,
@@ -66,6 +117,7 @@ export const ITEMS = {
   },
   aipod: {
     id: "aipod", name: "AI pod", cat: "compute", model: "aipod", tier: 5,
+    blades: 10,
     price: 75000, level: 7, size: [1, 1], sub: "Pod · T5 · Liquid", accent: "#c77dff",
     power: 6.0, heat: 4.5, cooling: "liquid", ports: 1,
     tokens: 310, cash: 1150, trainTokens: 800, trainCash: 300,
@@ -75,6 +127,7 @@ export const ITEMS = {
   },
   mainframe: {
     id: "mainframe", name: "Mainframe T6", cat: "compute", model: "mainframe", tier: 6,
+    blades: 12,
     price: 250000, level: 10, size: [2, 1], sub: "Mainframe · T6", accent: "#f2b544",
     power: 12, heat: 9.6, cooling: "liquid", ports: 2,
     tokens: 680, cash: 2800, trainTokens: 1650, trainCash: 700,
@@ -92,6 +145,7 @@ export const ITEMS = {
   },
   allflash: {
     id: "allflash", name: "All-flash array", cat: "compute", model: "allflash", tier: 0,
+    blades: 0,
     price: 120000, level: 9, size: [1, 1], sub: "Storage · NVMe", accent: "#a78bfa",
     power: 2.0, heat: 0.4, cooling: null, ports: 1, noCoolingNeed: true,
     tokens: 0, cash: 0, trainTokens: 0, trainCash: 0, projectBonus: 0.5,
@@ -194,6 +248,27 @@ export const ITEMS = {
     ports: 32, power: 0.35, range: 13,
     desc: "Thirty-two ports of 100G. One core switch feeds a whole pod with room for growth.",
     tags: ["32 ports"],
+  },
+  patchpanel: {
+    id: "patchpanel", name: "Patch panel 24", cat: "network", model: "patchpanel", tier: 2,
+    price: 3000, level: 2, size: [1, 1], sub: "Patch panel · 24 ports", accent: "#5b8cff",
+    ports: 24, node: "net", power: 0.02, range: 0,
+    desc: "Passive 24-port patch panel. Cable it to a switch, then cable racks into the panel. Labelled ports keep big rows tidy.",
+    tags: ["24 ports", "Passive"],
+  },
+  pdu: {
+    id: "pdu", name: "Rack PDU", cat: "power", model: "pdu", tier: 2,
+    price: 1800, level: 3, size: [1, 1], sub: "Power strip · 8 outlets", accent: "#e2b33c",
+    ports: 8, node: "power", cap: 0, power: 0.04, range: 0,
+    desc: "Eight-outlet PDU. Cable it to a generator or UPS, then run power cables from racks to the PDU. Extends a power run across the hall.",
+    tags: ["8 outlets", "Power"],
+  },
+  manifold: {
+    id: "manifold", name: "Coolant manifold", cat: "cooling", model: "manifold", tier: 3,
+    price: 6500, level: 5, size: [1, 1], sub: "Manifold · 8 ports", accent: "#39d0e8",
+    ports: 8, node: "liquid", kind: "liquid", cap: 0, power: 0.06, range: 0,
+    desc: "Liquid-cooling splitter and merger. Cable the manifold to a CDU, then cable up to eight liquid racks into it. It extends the loop, not the cooling capacity.",
+    tags: ["8 ports", "Liquid"],
   },
   uplink: {
     id: "uplink", name: "Fibre uplink", cat: "network", model: "uplink", tier: 3,
@@ -342,6 +417,9 @@ export const FACTS = [
 ];
 
 export function statLine(def) {
+  if (def.node === "power") return `${def.ports} outlets · PDU`;
+  if (def.node === "liquid") return `${def.ports} ports · liquid splitter`;
+  if (def.node === "net") return `${def.ports} ports · passive panel`;
   if (def.cat === "compute" && def.tokens > 0) {
     return `${fmtKW(def.power)} · ${fmtKW(def.heat)} heat · ${def.cooling === "liquid" ? "Liquid" : "Air"}`;
   }

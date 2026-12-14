@@ -2,7 +2,7 @@
 
 **A first-person 3D data-center tycoon for the browser.**
 
-Build the hall. Power it. Cool it. Connect it. Turn compute into tokens, ship model projects, and grow from a garage startup to an AGI lab.
+Build the hall. Power it. Cool it. Connect every rack with real cables. Turn compute into tokens, ship model projects, and grow from a garage startup to an AGI lab — or open a sandbox and build without limits.
 
 **[Play the game](https://niklasanger2811-dot.github.io/helios-data-center-tycoon/)** · **[Source](https://github.com/niklasanger2811-dot/helios-data-center-tycoon)**
 
@@ -17,8 +17,13 @@ On start, the desktop app checks GitHub for a newer version. When one is ready, 
 ## Features
 
 - First-person hall with WASD movement, mouse look, and a 1 m build grid.
-- 24 modules: racks T1–T6, diesel/gas/turbine/reactor power, air/liquid cooling, network switches, fibre uplink, workbench and bot station.
-- Local power and cooling coverage, shared capacity, cable runs, and floating rack status labels.
+- 27 modules: racks T1–T6, diesel/gas/turbine/reactor power, air/liquid cooling, network switches, fibre uplink, workbench and bot station.
+- **Physical cabling:** every rack needs a power, coolant and network cable. Cables have a route length, a type and a port limit. Lay them by hand with **L**, or use auto-lay in the sandbox.
+- **Distribution gear:** 8-outlet PDU, 24-port patch panel and 8-port coolant manifold extend a run and add ports. The device inspector lists every cable and lets you cut it.
+- **Rack loadout:** each compute rack has 42U and a number of 2U blade bays. Install blades to raise output; each one adds 18% compute and 7% draw.
+- **Six sites** with different floor size, rent, fuel cost, cooling and contract pay. Unlock them with level, buy them and move. Moving sells the hardware; cash, level, XP, projects and owned sites stay.
+- **Sandbox mode** with its own save: unlimited or fixed cash, every module unlocked, faults/rent/fuel off, any site, auto- or manual cabling.
+- Power, network and coolant cable overlays with **1–4**.
 - 11 objectives, 12 company levels, model contracts, cloud/training rack modes, faults and service.
 - Save/load in the browser, pause menu, codex, company dashboard and project board.
 - Procedural 3D models, canvas textures, bloom, dust and Web Audio ambience. No external asset packs.
@@ -36,6 +41,9 @@ On start, the desktop app checks GitHub for a newer version. When one is ready, 
 | P | Projects |
 | O | Company |
 | C | Codex |
+| G | Sites and maps |
+| L | Cable mode (aim, LMB select and connect) |
+| 1–4 | Cable overlay: all / power / network / coolant |
 | T | Cycle speed |
 | M | Mute |
 | Esc | Free the cursor / pause |

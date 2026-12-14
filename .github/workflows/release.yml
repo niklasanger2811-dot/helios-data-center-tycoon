@@ -48,34 +48,23 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Create release tag
+      - name: Build installer
         if: steps.check.outputs.exists == 'false'
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="v${{ steps.version.outputs.value }}"
-          if gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists"
-          else
-            git tag "$TAG"
-            git push origin "$TAG"
-          fi
-
-      - name: Build and publish installer
-        if: steps.check.outputs.exists == 'false'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: bun run release:win
+        run: bun run dist:win
 
-      - name: Set release title and notes
+      - name: Publish release
         if: steps.check.outputs.exists == 'false'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release edit "v${{ steps.version.outputs.value }}" \
-            --title "HELIOS Data Center Tycoon ${{ steps.version.outputs.value }} - Windows Installer" \
+          VERSION="${{ steps.version.outputs.value }}"
+          gh release create "v$VERSION" \
+            "release/HELIOS-Setup-$VERSION.exe" \
+            "release/HELIOS-Setup-$VERSION.exe.blockmap" \
+            "release/latest.yml" \
+            --title "HELIOS Data Center Tycoon $VERSION - Windows Installer" \
             --notes-file .github/release-notes.md

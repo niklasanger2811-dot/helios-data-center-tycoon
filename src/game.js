@@ -18,11 +18,11 @@ const CAT_SCORE = { power: 0, cooling: 1, network: 2 };
 
 const SITE_THEMES = {
   industrial: { bg: 0x05090f, fog: 0x060b11, density: 0.0135, exposure: 1.15 },
-  garage: { bg: 0x080807, fog: 0x0a0a08, density: 0.018, exposure: 1.02 },
-  serverroom: { bg: 0x060a10, fog: 0x070c13, density: 0.015, exposure: 1.1 },
-  colo: { bg: 0x05090f, fog: 0x060c14, density: 0.0125, exposure: 1.2 },
-  campus: { bg: 0x040a12, fog: 0x05101a, density: 0.0115, exposure: 1.24 },
-  highdensity: { bg: 0x08070e, fog: 0x0b0814, density: 0.013, exposure: 1.28 },
+  garage: { bg: 0x0b0908, fog: 0x0d0a07, density: 0.028, exposure: 0.95 },
+  serverroom: { bg: 0x0a1016, fog: 0x0c141b, density: 0.018, exposure: 0.94 },
+  colo: { bg: 0x070b11, fog: 0x0a1118, density: 0.0085, exposure: 1.02 },
+  campus: { bg: 0x0a0f16, fog: 0x0e1720, density: 0.0085, exposure: 1.02 },
+  highdensity: { bg: 0x0b0710, fog: 0x120a1a, density: 0.024, exposure: 1.32 },
 };
 
 export class Game {
@@ -84,6 +84,7 @@ export class Game {
     this.world.setBuildBounds(this.sim.bounds);
     this.bindEvents();
 
+    this.ui.updateSite(this.sim.site);
     this.ui.showStart(this.sim.hasSave(), this.getSaveMeta());
     this.updateCinematic(0);
     this.reconcileMeshes();
@@ -549,8 +550,9 @@ export class Game {
     this.started = true;
     this.paused = false;
     this.cinematic = false;
-    this.player.x = 0;
-    this.player.z = 11.2;
+    this.world.loadSite(this.sim.site);
+    this.player.x = this.world.spawn.x;
+    this.player.z = this.world.spawn.z;
     this.yaw = 0;
     this.pitch = -0.035;
     this.hoveredUid = null;
@@ -591,10 +593,16 @@ export class Game {
   }
 
   onSiteChange(site) {
+    this.world.loadSite(site);
+    this.player.x = this.world.spawn.x;
+    this.player.z = this.world.spawn.z;
+    this.yaw = 0;
+    this.pitch = -0.035;
     this.world.setBuildBounds(this.sim.bounds);
     this.applySiteTheme(site);
     this.ui.updateSite(site);
     this.ui.setSandbox(!!this.sim.isSandbox, this.sim.sandbox);
+    this.rebuildColliders();
     this.updateCables(true);
   }
 
@@ -624,6 +632,7 @@ export class Game {
     this.ui.closeAllPanels();
     this.ui.hidePause();
     this.ui.showHud(false);
+    this.ui.updateSite(this.sim.site);
     this.ui.showStart(this.sim.hasSave(), this.getSaveMeta());
     this.ui.setClickToPlay(false);
     this.cinematic = true;
@@ -642,6 +651,7 @@ export class Game {
       this.sim.reset();
     }
     this.ui.setSpeedLabel(1);
+    this.world.loadSite(this.sim.site);
     this.world.setBuildBounds(this.sim.bounds);
     this.applySiteTheme(this.sim.site);
     this.ui.updateSite(this.sim.site);
@@ -655,8 +665,8 @@ export class Game {
     this.started = true;
     this.paused = false;
     this.cinematic = false;
-    this.player.x = 0;
-    this.player.z = 11.2;
+    this.player.x = this.world.spawn.x;
+    this.player.z = this.world.spawn.z;
     this.yaw = 0;
     this.pitch = -0.035;
     this.reconcileMeshes();
@@ -1416,7 +1426,8 @@ export class Game {
   }
 
   hit(x, z) {
-    if (x < -17.15 || x > 17.15 || z < -13.15 || z > 13.15) return true;
+    const b = this.world.bounds;
+    if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) return true;
     const r2 = this.player.r * this.player.r;
     for (const c of this.colliders) {
       const nx = clamp(x, c.minX, c.maxX);
@@ -1430,8 +1441,9 @@ export class Game {
   tryMove(dx, dz) {
     // If we somehow end up inside a collider (an upgrade or save load), let the player escape.
     if (this.hit(this.player.x, this.player.z)) {
-      this.player.x = clamp(this.player.x + dx, -17.15, 17.15);
-      this.player.z = clamp(this.player.z + dz, -13.15, 13.15);
+      const b = this.world.bounds;
+      this.player.x = clamp(this.player.x + dx, b.x0, b.x1);
+      this.player.z = clamp(this.player.z + dz, b.z0, b.z1);
       return;
     }
     if (!this.hit(this.player.x + dx, this.player.z)) this.player.x += dx;
@@ -1449,8 +1461,13 @@ export class Game {
   }
 
   updateCinematic(t) {
-    this.camera.position.set(6.8 + Math.sin(t * 0.055) * 1.6, 2.28 + Math.sin(t * 0.08) * 0.04, 9.4);
-    this.camera.lookAt(-4.3, 3.4, -12.9);
+    const c = this.world.cinematic;
+    this.camera.position.set(
+      c.pos.x + Math.sin(t * 0.055) * 0.55,
+      c.pos.y + Math.sin(t * 0.08) * 0.04,
+      c.pos.z,
+    );
+    this.camera.lookAt(c.look.x, c.look.y, c.look.z);
   }
 
   /* ── input ───────────────────────────────────────────────── */

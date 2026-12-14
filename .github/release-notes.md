@@ -1,13 +1,24 @@
 Windows-Installer für HELIOS Data Center Tycoon.
 
-Neu in 1.2.0:
+Neu in 1.3.0:
+
+- Jeder der sechs Standorte hat jetzt eine eigene 3D-Map. Größe, Wandmaterial, Decke, Licht, Boden und Einrichtung sind unterschiedlich.
+- Nexus Campus · Hall 01: weite Industriehalle mit Nachtfenstern, Rolltor und Besuchertisch.
+- Garage · Unit 7: niedrige Werkstatt mit Werkbank, Ölfässern, Reifen und Straßenfenster.
+- Riverside · Server Room B: weißer Doppelbodenraum mit Abhängedecke, CRAC-Geräten, USV-Reihe und Glastür zum Flur.
+- Ironline · Colo Hall C: große Halle mit Kundenkäfigen, Stromschienen, Kaltgang und Laderampe.
+- Helios Campus · West Hall: Tageslichthalle mit Oberlichtern, Holzwand, Lounge, Café-Bar und Glasbüro.
+- Aurora · Lab 09: dunkles Flüssigkühl-Labor mit CDUs, Kühlmittelrohren und Magenta-Licht.
+- Die Standortauswahl zeigt jetzt einen Grundriss und eine kurze Map-Beschreibung für jeden Standort.
+- Beim Umzug wird die Map neu geladen. Der Spielstand bleibt gültig; Racks, Kabel und Module funktionieren auf jeder Map.
+
+Enthalten seit 1.2.0:
 
 - Modularer 42U-Rack: eigenes Rack aus CPU-Knoten, GPU-Knoten, PSUs, Fabric-Karten und Lüftereinschüben bauen.
 - U-Platz, internes PSU-Budget und interne Netzwerk-Ports begrenzen jeden Build.
 - PSU-Überlast drosselt das Rack, zu wenige interne Ports nehmen es vom Netz.
 - Rack-Builder im Inspektor mit U-Karte, Live-Werten und Add/Remove für jedes Teil.
 - Eigenes 3D-Modell und eigenes Frontpanel für das modulare Chassis.
-- Bestehende Racks, Kabel, Standorte und Spielstände bleiben erhalten.
 
 Enthalten seit 1.1.0:
 

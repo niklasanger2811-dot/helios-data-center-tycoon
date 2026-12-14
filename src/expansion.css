@@ -134,6 +134,11 @@ body.cabling #interact-prompt { display: none !important; }
 .site-card.current .site-state { color: var(--amber); }
 .site-card h3 { margin: 0; font-family: var(--display); font-size: 15px; font-weight: 600; color: #edf3fa; letter-spacing: 0.01em; }
 .site-card > p { margin: 0; font-size: 9.5px; line-height: 1.55; color: var(--muted); min-height: 44px; }
+.site-plan { height: 88px; padding: 5px 0 3px; }
+.site-plan svg { width: 100%; height: 100%; display: block; }
+.site-map { display: flex; flex-direction: column; gap: 2px; margin-bottom: 7px; }
+.site-map span { font-family: var(--mono); font-size: 6.5px; letter-spacing: 0.1em; color: #8fb2cc; }
+.site-map i { font-style: normal; font-size: 8.5px; color: var(--dim); }
 .site-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .site-stats div span { display: block; font-family: var(--mono); font-size: 6px; letter-spacing: 0.1em; color: var(--dim); }
 .site-stats div b { display: block; font-family: var(--mono); font-size: 8.5px; color: #c6d6e6; margin-top: 2px; font-weight: 500; }

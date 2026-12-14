@@ -62,6 +62,13 @@ export class UI {
       hallName: $("#hall-name"),
       hallFacility: $("#hall-facility"),
       hallTag: $("#hall-tag"),
+      hintHall: $("#hint-hall"),
+      buildKicker: $("#build-kicker"),
+      pauseKicker: $("#pause-kicker"),
+      startEyebrow: $("#start-eyebrow"),
+      startBrand: $("#start-brand"),
+      startLocation: $("#start-location"),
+      startFloor: $("#start-floor"),
       modeBadge: $("#mode-badge"),
       hud: $("#hud"),
       money: $("#money-value"),
@@ -331,6 +338,13 @@ export class UI {
     if (d.hallName) d.hallName.textContent = site.hall;
     if (d.hallFacility) d.hallFacility.textContent = site.facility;
     if (d.hallTag) d.hallTag.textContent = site.tag;
+    if (d.hintHall) d.hintHall.textContent = `${site.hall} · LIGHTS NOMINAL`;
+    if (d.buildKicker) d.buildKicker.textContent = `${site.hall} · INSTALL`;
+    if (d.pauseKicker) d.pauseKicker.textContent = `${site.hall} · SESSION`;
+    if (d.startEyebrow) d.startEyebrow.textContent = `${site.hall} · ${site.tag}`;
+    if (d.startBrand) d.startBrand.textContent = `SYSTEMS · ${site.facility}`;
+    if (d.startLocation) d.startLocation.textContent = site.name;
+    if (d.startFloor) d.startFloor.textContent = `${site.grid.maxX - site.grid.minX + 1} × ${site.grid.maxZ - site.grid.minZ + 1} m`;
     document.title = `${site.name} · HELIOS Data Center Tycoon`;
   }
 
@@ -1194,10 +1208,41 @@ export class UI {
     const d = this.dom;
     d.modalIcon.innerHTML = icon("facility");
     d.modalTitle.textContent = "Sites & maps";
-    d.modalSub.textContent = "Six halls, one company. Pick where the next rack goes.";
+    d.modalSub.textContent = "Six halls, six different maps. Pick where the next rack goes.";
     d.modalMeta.innerHTML = `<span class="tier-chip">${sim.unlockedSites.length} / ${SITES.length} SITES</span>`;
     const current = sim.site;
     const refund = sim.items.reduce((a, item) => a + sim.sellValue(item), 0);
+    const plan = (site, hot) => {
+      const m = site.map;
+      const gx0 = m.w / 2 + site.grid.minX, gx1 = m.w / 2 + site.grid.maxX + 1;
+      const gz0 = m.d / 2 + site.grid.minZ, gz1 = m.d / 2 + site.grid.maxZ + 1;
+      const col = hot ? "#f2b544" : "#5fd8ff";
+      let marks = "";
+      if (site.id === "industrial") {
+        for (let i = 0; i < 4; i++) marks += `<rect x="0.7" y="${m.d * 0.24 + i * m.d * 0.14}" width="1.1" height="${m.d * 0.08}" fill="#7cc6ff" opacity=".55"/>`;
+      } else if (site.id === "garage") {
+        marks += `<rect x="${m.w * 0.3}" y="${m.d - 1.6}" width="${m.w * 0.4}" height="1.2" fill="#d9b25a" opacity=".5"/>`;
+        marks += `<rect x="${m.w * 0.2}" y="0.8" width="${m.w * 0.6}" height="1.4" fill="#8d7a58" opacity=".7"/>`;
+      } else if (site.id === "serverroom") {
+        marks += `<rect x="3" y="0.8" width="7" height="2" fill="#c8d0d6" opacity=".55"/><rect x="${m.w - 10}" y="0.8" width="7" height="2" fill="#c8d0d6" opacity=".55"/>`;
+        marks += `<rect x="${m.w - 1.4}" y="${m.d * 0.3}" width="1" height="${m.d * 0.4}" fill="#7cc6ff" opacity=".55"/>`;
+      } else if (site.id === "colo") {
+        marks += `<rect x="1.2" y="1.0" width="${m.w - 2.4}" height="2.2" fill="#5fb4ff" opacity=".25"/>`;
+        marks += `<rect x="${m.w * 0.32}" y="${m.d - 2.2}" width="${m.w * 0.36}" height="1.6" fill="#d8a22b" opacity=".5"/>`;
+        for (let i = 0; i < 3; i++) marks += `<line x1="2" y1="${m.d * 0.35 + i * m.d * 0.15}" x2="${m.w - 2}" y2="${m.d * 0.35 + i * m.d * 0.15}" stroke="#7cc6ff" opacity=".28"/>`;
+      } else if (site.id === "campus") {
+        for (let i = 0; i < 3; i++) marks += `<rect x="${m.w * 0.14}" y="${m.d * 0.22 + i * m.d * 0.22}" width="${m.w * 0.72}" height="1.1" fill="#ffe3b8" opacity=".4"/>`;
+        marks += `<rect x="0.9" y="${m.d * 0.3}" width="1" height="${m.d * 0.4}" fill="#9ad8b0" opacity=".55"/>`;
+      } else if (site.id === "highdensity") {
+        for (let i = 0; i < 3; i++) marks += `<rect x="${m.w * 0.16 + i * m.w * 0.25}" y="0.9" width="${m.w * 0.16}" height="2" fill="#ff3fae" opacity=".35"/>`;
+        marks += `<rect x="${m.w - 1.6}" y="${m.d * 0.35}" width="1" height="${m.d * 0.3}" fill="#ff3fae" opacity=".45"/>`;
+      }
+      return `<svg viewBox="0 0 ${m.w} ${m.d}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <rect x=".25" y=".25" width="${m.w - 0.5}" height="${m.d - 0.5}" fill="#081018" stroke="rgba(150,180,205,.3)" stroke-width=".18"/>
+        ${marks}
+        <rect x="${gx0}" y="${gz0}" width="${gx1 - gx0}" height="${gz1 - gz0}" fill="${col}14" stroke="${col}" stroke-width=".2" stroke-dasharray="1.4 1"/>
+      </svg>`;
+    };
     const cards = SITES.map((site) => {
       const here = site.id === sim.siteId;
       const owned = sim.siteUnlocked(site.id);
@@ -1231,6 +1276,8 @@ export class UI {
         <header><span class="site-tag">${esc(site.tag)}</span><span class="site-state">${here ? "ONLINE" : owned ? "OWNED" : locked ? "LOCKED" : "AVAILABLE"}</span></header>
         <h3>${esc(site.name)}</h3>
         <p>${esc(site.note)}</p>
+        <div class="site-plan">${plan(site, here || pending)}</div>
+        <div class="site-map"><span>MAP · ${esc(site.map.label)}</span><i>${esc(site.map.feature)}</i></div>
         <div class="site-stats">
           <div><span>FLOOR</span><b>${w} × ${h} m</b></div>
           <div><span>RENT</span><b>${fmtMoney(site.rent)} /min</b></div>

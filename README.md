@@ -12,7 +12,7 @@ Get the installer from [GitHub Releases](https://github.com/niklasanger2811-dot/
 
 The installer is not code-signed, so Windows may show a SmartScreen warning. Choose **More info**, then **Run anyway**.
 
-To update the desktop app, download and run the newest installer. Your save stays.
+On start, the desktop app checks GitHub for a newer version. When one is ready, it asks for a restart and installs the update. Your save stays.
 
 ## Features
 

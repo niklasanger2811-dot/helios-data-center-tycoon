@@ -1,6 +1,7 @@
 /* HELIOS desktop shell: serves the built game from a stable app:// origin. */
 
 const { app, BrowserWindow, Menu, dialog, protocol } = require("electron");
+const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -9,6 +10,7 @@ const DIST = path.join(__dirname, "..", "dist");
 const SMOKE =
   process.argv.includes("--smoke-test") &&
   (process.env.HELIOS_SMOKE === "1" || !app.isPackaged);
+const UPDATE_TEST = process.argv.includes("--update-test");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -57,21 +59,21 @@ function serveFile(request) {
 
 let win = null;
 
-function smokeTest(win) {
+function smokeTest(target) {
   let errors = 0;
-  win.webContents.on("console-message", (event) => {
+  target.webContents.on("console-message", (event) => {
     const level = typeof event.level === "number" ? event.level : 1;
     if (level >= 2) errors += 1;
     console.log(`[console ${event.level}] ${event.message || ""}`);
   });
-  win.webContents.once("did-fail-load", (_event, code, desc) => {
+  target.webContents.once("did-fail-load", (_event, code, desc) => {
     console.log(`SMOKE_FAIL load ${code} ${desc}`);
     app.exit(1);
   });
-  win.webContents.once("did-finish-load", () => {
+  target.webContents.once("did-finish-load", () => {
     setTimeout(async () => {
       try {
-        const state = await win.webContents.executeJavaScript(`(() => {
+        const state = await target.webContents.executeJavaScript(`(() => {
           let stored = null;
           try {
             stored = localStorage.getItem("helios_smoke");
@@ -83,6 +85,7 @@ function smokeTest(win) {
             stored,
           };
         })()`);
+        state.version = app.getVersion();
         console.log(`SMOKE_STATE ${JSON.stringify(state)} errors=${errors}`);
         const ok = state.game && state.build && !String(state.stored).startsWith("error:");
         console.log(ok ? "SMOKE_OK" : "SMOKE_FAIL state");
@@ -93,6 +96,52 @@ function smokeTest(win) {
       }
     }, 3000);
   });
+}
+
+function setupAutoUpdate() {
+  if (!app.isPackaged || SMOKE) return;
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on("error", (e) => console.log("UPDATE error", (e && e.message) || e));
+
+  if (UPDATE_TEST) {
+    autoUpdater.on("checking-for-update", () => console.log("UPDATE checking"));
+    autoUpdater.on("update-available", (i) => console.log("UPDATE available", i.version));
+    autoUpdater.on("update-not-available", (i) => console.log("UPDATE none", i.version));
+    autoUpdater.on("download-progress", (p) =>
+      console.log(`UPDATE progress ${Math.round(p.percent)}%`),
+    );
+    autoUpdater.on("update-downloaded", (i) => {
+      console.log("UPDATE downloaded", i.version);
+      autoUpdater.quitAndInstall(true, false);
+    });
+    autoUpdater.checkForUpdates().catch((e) => console.log("UPDATE check failed", (e && e.message) || e));
+    return;
+  }
+
+  autoUpdater.on("update-downloaded", (info) => {
+    if (!win) return;
+    dialog
+      .showMessageBox(win, {
+        type: "info",
+        buttons: ["Restart now", "Later"],
+        defaultId: 0,
+        cancelId: 1,
+        title: "Update ready",
+        message: `HELIOS ${info.version} is ready.`,
+        detail: "The game restarts and installs the update. Your save stays.",
+      })
+      .then(({ response }) => {
+        if (response === 0) autoUpdater.quitAndInstall(false, true);
+      })
+      .catch(() => {});
+  });
+
+  /* Check shortly after the hall is up, so the start stays fast. */
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch(() => {});
+  }, 3000);
 }
 
 async function createWindow() {
@@ -122,9 +171,10 @@ async function createWindow() {
   });
 
   if (SMOKE) smokeTest(win);
-  else win.once("ready-to-show", () => win.show());
+  else if (!UPDATE_TEST) win.once("ready-to-show", () => win.show());
 
   await win.loadURL("app://helios/index.html");
+  setupAutoUpdate();
 }
 
 if (!app.requestSingleInstanceLock()) {

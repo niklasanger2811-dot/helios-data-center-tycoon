@@ -2,7 +2,7 @@
   "name": "helios-data-center-tycoon",
   "productName": "HELIOS Data Center Tycoon",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "First-person data center tycoon game.",
   "author": "niklasanger2811-dot",
   "type": "module",
@@ -29,6 +29,14 @@
     "directories": {
       "output": "release"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "niklasanger2811-dot",
+        "repo": "helios-data-center-tycoon",
+        "releaseType": "release"
+      }
+    ],
     "files": [
       "dist/**/*",
       "electron/**/*",
@@ -54,5 +62,8 @@
       "shortcutName": "HELIOS Data Center Tycoon",
       "uninstallDisplayName": "HELIOS Data Center Tycoon"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

@@ -1,12 +1,14 @@
-/* HELIOS desktop shell: serves the built game on 127.0.0.1 and opens a window. */
+/* HELIOS desktop shell: serves the built game from a stable app:// origin. */
 
-const { app, BrowserWindow, Menu } = require("electron");
-const http = require("node:http");
+const { app, BrowserWindow, Menu, dialog, protocol } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const ROOT = path.join(__dirname, "..", "dist");
-const SMOKE = process.argv.includes("--smoke-test");
+const DIST = path.join(__dirname, "..", "dist");
+/* The smoke harness runs in development, or in a packaged app only when asked. */
+const SMOKE =
+  process.argv.includes("--smoke-test") &&
+  (process.env.HELIOS_SMOKE === "1" || !app.isPackaged);
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -18,40 +20,44 @@ const MIME = {
   ".ico": "image/x-icon",
 };
 
-function startServer() {
-  return new Promise((resolve, reject) => {
-    const server = http.createServer((req, res) => {
-      let urlPath = "/";
-      try {
-        urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
-      } catch { /* bad URL */ }
-      if (urlPath === "/") urlPath = "/index.html";
+/* A standard, secure scheme gives the game a fixed origin, so saves survive restarts. */
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "app",
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+  },
+]);
 
-      const rel = path.normalize(urlPath).replace(/^([/\\])+/, "");
-      const file = path.join(ROOT, rel);
-      if (!file.startsWith(ROOT)) {
-        res.writeHead(403).end("Forbidden");
-        return;
-      }
+function serveFile(request) {
+  let pathname = "/";
+  try {
+    pathname = decodeURIComponent(new URL(request.url).pathname);
+  } catch { /* bad URL */ }
+  if (pathname === "/") pathname = "/index.html";
 
-      fs.readFile(file, (err, data) => {
-        if (err) {
-          res.writeHead(404).end("Not found");
-          return;
-        }
-        res.writeHead(200, {
-          "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream",
-          "Cache-Control": "no-store",
-        });
-        res.end(data);
-      });
+  const rel = path.normalize(pathname).replace(/^([/\\])+/, "");
+  const file = path.join(DIST, rel);
+  const inside = path.relative(DIST, file);
+  if (inside.startsWith("..") || path.isAbsolute(inside)) {
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  try {
+    const data = fs.readFileSync(file);
+    return new Response(data, {
+      headers: {
+        "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream",
+        "Cache-Control": "no-store",
+      },
     });
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve(server));
-  });
+  } catch {
+    return new Response("Not found", { status: 404 });
+  }
 }
 
-function smokeTest(win, port) {
+let win = null;
+
+function smokeTest(win) {
   let errors = 0;
   win.webContents.on("console-message", (event) => {
     const level = typeof event.level === "number" ? event.level : 1;
@@ -65,12 +71,22 @@ function smokeTest(win, port) {
   win.webContents.once("did-finish-load", () => {
     setTimeout(async () => {
       try {
-        const state = await win.webContents.executeJavaScript(
-          `({ build: document.querySelector('.build-no')?.textContent || null, game: !!window.__helios })`,
-        );
-        console.log(`SMOKE_STATE ${JSON.stringify(state)} errors=${errors} port=${port}`);
-        console.log(state.game && state.build ? "SMOKE_OK" : "SMOKE_FAIL state");
-        app.exit(state.game && state.build ? 0 : 1);
+        const state = await win.webContents.executeJavaScript(`(() => {
+          let stored = null;
+          try {
+            stored = localStorage.getItem("helios_smoke");
+            if (!stored) localStorage.setItem("helios_smoke", "kept");
+          } catch (e) { stored = "error:" + e.message; }
+          return {
+            build: document.querySelector(".build-no")?.textContent || null,
+            game: !!window.__helios,
+            stored,
+          };
+        })()`);
+        console.log(`SMOKE_STATE ${JSON.stringify(state)} errors=${errors}`);
+        const ok = state.game && state.build && !String(state.stored).startsWith("error:");
+        console.log(ok ? "SMOKE_OK" : "SMOKE_FAIL state");
+        app.exit(ok ? 0 : 1);
       } catch (e) {
         console.log(`SMOKE_FAIL ${e.message}`);
         app.exit(1);
@@ -80,10 +96,9 @@ function smokeTest(win, port) {
 }
 
 async function createWindow() {
-  const server = await startServer();
-  const port = server.address().port;
+  protocol.handle("app", serveFile);
 
-  const win = new BrowserWindow({
+  win = new BrowserWindow({
     width: 1600,
     height: 900,
     minWidth: 1024,
@@ -106,16 +121,26 @@ async function createWindow() {
     }
   });
 
-  win.on("closed", () => server.close());
-  if (SMOKE) smokeTest(win, port);
+  if (SMOKE) smokeTest(win);
   else win.once("ready-to-show", () => win.show());
 
-  await win.loadURL(`http://127.0.0.1:${port}/`);
+  await win.loadURL("app://helios/index.html");
 }
 
-app.whenReady().then(createWindow).catch((e) => {
-  console.error(e);
-  app.exit(1);
-});
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+  });
 
-app.on("window-all-closed", () => app.quit());
+  app.whenReady().then(createWindow).catch((e) => {
+    dialog.showErrorBox("HELIOS could not start", String((e && e.message) || e));
+    app.exit(1);
+  });
+
+  app.on("window-all-closed", () => app.quit());
+}

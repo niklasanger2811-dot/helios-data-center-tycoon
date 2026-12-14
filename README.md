@@ -8,9 +8,11 @@ Build the hall. Power it. Cool it. Connect it. Turn compute into tokens, ship mo
 
 ## Download (Windows)
 
-Get the installer from [GitHub Releases](https://github.com/niklasanger2811-dot/helios-data-center-tycoon/releases/latest). Run `HELIOS-Setup-1.0.0.exe`. It installs the game for your user and adds a desktop shortcut. No browser is needed after installation, and saves stay on your PC.
+Get the installer from [GitHub Releases](https://github.com/niklasanger2811-dot/helios-data-center-tycoon/releases/latest). Run the downloaded `HELIOS-Setup-*.exe`. It installs the game for your user and adds a desktop shortcut. No browser is needed after installation, and saves stay on your PC.
 
 The installer is not code-signed, so Windows may show a SmartScreen warning. Choose **More info**, then **Run anyway**.
+
+To update the desktop app, download and run the newest installer. Your save stays.
 
 ## Features
 

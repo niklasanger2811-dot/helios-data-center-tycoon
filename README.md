@@ -54,6 +54,17 @@ The production build is written to `dist/`.
 
 Pushes to `main` build the game and deploy `dist/` to GitHub Pages. The workflow is in `.github/workflows/deploy.yml`.
 
+## Auto-update
+
+Every build gets a stamp (short commit hash and UTC time). The build writes `version.json` next to `index.html`.
+
+- The running game reads `version.json` at start, every 60 s, and when the tab comes back to the front.
+- When the version differs, a banner shows **UPDATE NOW** and **LATER** (hide it until the next build).
+- The button saves the hall, then reloads the page with a fresh cache. The save stays in the browser.
+- The build stamp shows on the start screen (`BUILD <stamp>`).
+
+So a push to `main` reaches open game tabs without a manual reload.
+
 ## Tech
 
 Three.js, Vite, Web Audio and canvas textures. The 3D models, textures and UI are built from code.

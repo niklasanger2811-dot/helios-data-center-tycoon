@@ -1,4 +1,5 @@
 import { Game } from "./game.js";
+import { initUpdater } from "./updater.js";
 
 function fatal(message) {
   const start = document.getElementById("start-screen");
@@ -24,3 +25,6 @@ try {
   console.error(e);
   fatal(e && e.message ? e.message : "Could not start the 3D scene.");
 }
+
+// Auto-update runs even if the scene failed, so a broken build can be replaced.
+initUpdater();

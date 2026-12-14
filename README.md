@@ -17,10 +17,11 @@ On start, the desktop app checks GitHub for a newer version. When one is ready, 
 ## Features
 
 - First-person hall with WASD movement, mouse look, and a 1 m build grid.
-- 27 modules: racks T1–T6, diesel/gas/turbine/reactor power, air/liquid cooling, network switches, fibre uplink, workbench and bot station.
+- 28 modules: modular 42U rack, racks T1–T6, diesel/gas/turbine/reactor power, air/liquid cooling, network switches, fibre uplink, workbench and bot station.
 - **Physical cabling:** every rack needs a power, coolant and network cable. Cables have a route length, a type and a port limit. Lay them by hand with **L**, or use auto-lay in the sandbox.
 - **Distribution gear:** 8-outlet PDU, 24-port patch panel and 8-port coolant manifold extend a run and add ports. The device inspector lists every cable and lets you cut it.
-- **Rack loadout:** each compute rack has 42U and a number of 2U blade bays. Install blades to raise output; each one adds 18% compute and 7% draw.
+- **Own rack builds:** start with an empty 42U chassis. Fill it with 1U CPU nodes, 2U GPU nodes, PSUs, fabric cards and fan trays. U space, internal PSU headroom and internal network ports limit every build; fan trays cut heat and overloaded PSUs throttle output.
+- **Rack loadout:** the fixed T1–T6 racks keep their 2U blade bays. Each blade adds 18% compute and 7% draw.
 - **Six sites** with different floor size, rent, fuel cost, cooling and contract pay. Unlock them with level, buy them and move. Moving sells the hardware; cash, level, XP, projects and owned sites stay.
 - **Sandbox mode** with its own save: unlimited or fixed cash, every module unlocked, faults/rent/fuel off, any site, auto- or manual cabling.
 - Power, network and coolant cable overlays with **1–4**.

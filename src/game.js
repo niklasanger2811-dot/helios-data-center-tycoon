@@ -6,7 +6,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 import { Sim, footprint, SAVE_KEY, CABLE_INFO } from "./sim.js";
-import { ITEMS, CATEGORIES } from "./data.js";
+import { ITEMS, CATEGORIES, RACK_COMPONENTS } from "./data.js";
 import { buildModel, animateModel, rackLabelTexture } from "./models.js";
 import { createWorld } from "./world.js";
 import { UI } from "./ui.js";
@@ -180,6 +180,8 @@ export class Game {
       setMode: (uid, mode) => this.setMode(uid, mode),
       addBlade: (uid) => this.addBlade(uid),
       removeBlade: (uid) => this.removeBlade(uid),
+      addComponent: (uid, compId) => this.addComponent(uid, compId),
+      removeComponent: (uid, compId) => this.removeComponent(uid, compId),
       cutCable: (id) => this.cutCable(id),
       toggleCable: () => this.toggleCable(),
       setOverlay: (kind) => this.setOverlay(kind),
@@ -309,8 +311,39 @@ export class Game {
       group.userData.labelSprite = label;
       group.userData.labelKey = "";
     }
+    if (item.type === "modular") this.addComponentLeds(group);
     this.scene.add(group);
     this.itemMeshes.set(item.uid, group);
+    this.syncModularMesh(item);
+  }
+
+  addComponentLeds(group) {
+    const geo = new THREE.BoxGeometry(0.028, 0.013, 0.008);
+    const leds = [];
+    for (let row = 0; row < 6; row++) {
+      for (let col = 0; col < 3; col++) {
+        const mat = new THREE.MeshBasicMaterial({ color: 0x0a141b, toneMapped: false });
+        const led = new THREE.Mesh(geo, mat);
+        led.position.set(-0.3 + col * 0.052, 0.38 + row * 0.16, 0.456);
+        led.castShadow = false;
+        led.receiveShadow = false;
+        group.add(led);
+        leds.push(led);
+      }
+    }
+    group.userData.compLeds = leds;
+  }
+
+  syncModularMesh(item) {
+    const mesh = this.itemMeshes.get(item.uid);
+    const leds = mesh?.userData.compLeds;
+    if (!leds) return;
+    const comps = item.components || [];
+    leds.forEach((led, i) => {
+      const c = i < comps.length ? RACK_COMPONENTS[comps[i]] : null;
+      led.visible = !!c;
+      if (c) led.material.color.set(c.accent);
+    });
   }
 
   removeItemMesh(uid) {
@@ -648,7 +681,10 @@ export class Game {
       if (!raw) return "";
       const d = JSON.parse(raw);
       if (!d) return "";
-      const racks = (d.items || []).filter((i) => ITEMS[i.type]?.tokens > 0).reduce((a, i) => a + (ITEMS[i.type].tier === 6 ? 2 : 1), 0);
+      const racks = (d.items || []).filter((i) =>
+        ITEMS[i.type]?.tokens > 0 ||
+        (ITEMS[i.type]?.modular && (i.components || []).some((id) => RACK_COMPONENTS[id]?.tokens > 0))
+      ).reduce((a, i) => a + (ITEMS[i.type].tier === 6 ? 2 : 1), 0);
       return `LV ${d.level || 1} · ${fmtMoney(d.cash || 0)} · ${racks} rack${racks === 1 ? "" : "s"}`;
     } catch { return ""; }
   }
@@ -1073,6 +1109,25 @@ export class Game {
     const res = this.sim.removeBlade(uid);
     if (!res.ok) { this.ui.toast(res.reason || "Cannot remove a blade.", "warn"); return; }
     this.sound.click();
+    this.ui.renderRack();
+    this.ui.updateHud();
+  }
+
+  addComponent(uid, compId) {
+    const res = this.sim.installComponent(uid, compId);
+    if (!res.ok) { this.ui.toast(res.reason || "Cannot install this part.", "warn"); this.sound.error(); return; }
+    this.sound.place();
+    this.syncModularMesh(res.item);
+    this.ui.renderRack();
+    this.ui.updateHud();
+  }
+
+  removeComponent(uid, compId) {
+    const res = this.sim.removeComponent(uid, compId);
+    if (!res.ok) { this.ui.toast(res.reason || "Cannot remove this part.", "warn"); this.sound.error(); return; }
+    this.sound.click();
+    const item = this.sim.items.find((i) => i.uid === uid);
+    if (item) this.syncModularMesh(item);
     this.ui.renderRack();
     this.ui.updateHud();
   }
@@ -1582,26 +1637,31 @@ export class Game {
     const train = item.mode === "train";
     const healthFactor = clamp(0.55 + item.health * 0.45, 0, 1);
     const factor = item.online ? healthFactor * this.sim.stats.throttle : 0;
+    const hasCompute = this.sim.rackHasCompute(item);
+    if (d.modular && !hasCompute) return { status: "EMPTY", detail: "BUILD RACK", tone: "warn" };
     if (item.fault) return { status: "FAULT", detail: "PRESS E", tone: "bad" };
     if (item.noPower) return { status: "NO POWER", detail: "ADD GEN", tone: "bad" };
+    if (item.netShort) return { status: "NET PORTS FULL", detail: "ADD NIC", tone: "bad" };
     if (item.noCool) return { status: "NO COOLING", detail: "ADD COOLER", tone: "bad" };
     if (item.noNet) return { status: "NO NETWORK", detail: "ADD SWITCH", tone: "bad" };
     if (item.hot) return { status: "THERMAL", detail: "COOL DOWN", tone: "bad" };
-    if (!d.tokens) {
+    if (!hasCompute) {
       return item.online
         ? { status: "VAULT", detail: `+${Math.round((d.projectBonus || 0) * 100)}% PAYOUT`, tone: "ok" }
         : { status: "VAULT OFFLINE", detail: "CHECK GRID", tone: "warn" };
     }
+    const out = this.sim.rackOutput(item);
     if (train) {
       return {
         status: "TRAINING",
-        detail: this.sim.contract ? `${fmtNum(d.trainTokens * factor)} tok/s` : "NO PROJECT",
+        detail: this.sim.contract ? `${fmtNum(out.trainTokens * factor)} tok/s` : "NO PROJECT",
         tone: this.sim.contract ? "train" : "warn",
       };
     }
     if (!item.online) return { status: "THROTTLED", detail: "CHECK GRID", tone: "warn" };
+    if (item.powerShort) return { status: "PSU LIMIT", detail: "ADD PSU", tone: "warn" };
     if (item.health < 0.35) return { status: "SERVICE DUE", detail: "PRESS E", tone: "warn" };
-    return { status: "CLOUD", detail: `${fmtNum(d.tokens * factor)} tok/s`, tone: "ok" };
+    return { status: "CLOUD", detail: `${fmtNum(out.tokens * factor)} tok/s`, tone: "ok" };
   }
 
   updateItemVisuals() {
@@ -1614,10 +1674,10 @@ export class Game {
       let warn = false;
       let offline = false;
       if (item.fault) hard = true;
-      if (d.cat === "compute" && d.tokens) {
+      if (d.cat === "compute" && this.sim.rackHasCompute(item)) {
         offline = !item.online;
         if (item.noPower || item.noCool || item.noNet || item.hot) hard = true;
-        else if (!item.online) warn = true;
+        else if (!item.online || item.powerShort) warn = true;
         if (item.health < 0.32) warn = true;
       }
       if (this.sim.temp > 45) warn = warn || d.cat === "compute";
@@ -1642,7 +1702,7 @@ export class Game {
           label.material.map?.dispose();
           label.material.map = rackLabelTexture({
             name: d.name,
-            tier: d.tier ? "T" + d.tier : "STORAGE",
+            tier: d.modular ? "MODULAR" : d.tier ? "T" + d.tier : "STORAGE",
             status: state.status,
             detail: state.detail,
             accent: d.accent,

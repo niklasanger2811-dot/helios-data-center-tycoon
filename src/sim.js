@@ -1,6 +1,6 @@
 import {
   ITEMS, START_CASH, LEVELS, levelForXp, contractScale, PROJECTS, OBJECTIVES,
-  SITES, DEFAULT_SITE, siteById,
+  SITES, DEFAULT_SITE, siteById, RACK_COMPONENTS,
 } from "./data.js";
 import { clamp, pick, uid } from "./util.js";
 
@@ -109,8 +109,7 @@ export class Sim {
     const s = siteById(id);
     let refund = 0;
     for (const item of this.items) {
-      const d = def(item);
-      refund += Math.round((d.price + this.bladeCost(item) * (item.blades || 0)) * 0.55);
+      refund += this.sellValue(item);
     }
     if (!check.owned) this.cash -= check.price;
     this.cash += refund;
@@ -181,6 +180,126 @@ export class Sim {
     return { x: item.x + fw / 2, z: item.z + fd / 2, fw, fd };
   }
 
+  /* ── modular racks ───────────────────────────────────────── */
+  rackComponents(item) {
+    return (item.components || []).map((id) => RACK_COMPONENTS[id]).filter(Boolean);
+  }
+  modularSpec(item) {
+    const d = def(item);
+    if (!d?.modular) return null;
+    const comps = this.rackComponents(item);
+    let u = 0, power = d.power || 0, heat = d.heat || 0;
+    let powerCap = d.basePowerCap || 0, ports = d.basePorts || 0;
+    let nodes = 0, bonus = 0, heatCut = 0;
+    let tokens = 0, cash = 0, trainTokens = 0, trainCash = 0;
+    for (const c of comps) {
+      u += c.u || 0;
+      power += c.power || 0;
+      heat += c.heat || 0;
+      powerCap += c.powerCap || 0;
+      ports += c.ports || 0;
+      bonus += c.outputBonus || 0;
+      heatCut += c.heatCut || 0;
+      tokens += c.tokens || 0;
+      cash += c.cash || 0;
+      trainTokens += c.trainTokens || 0;
+      trainCash += c.trainCash || 0;
+      if ((c.tokens || 0) > 0) nodes++;
+    }
+    heatCut = Math.min(0.3, heatCut);
+    bonus = Math.min(0.15, bonus);
+    const powerRatio = nodes > 0 && power > 0 ? clamp(powerCap / power, 0, 1) : 1;
+    return {
+      components: comps, u, freeU: Math.max(0, (d.u || 42) - u),
+      nodes, power, powerCap, powerRatio,
+      heat, heatCut, heatEff: heat * (1 - heatCut),
+      ports, portsUsed: nodes, netFree: Math.max(0, ports - nodes),
+      outputBonus: bonus,
+      tokens: Math.round(tokens * (1 + bonus)),
+      cash: Math.round(cash * (1 + bonus)),
+      trainTokens: Math.round(trainTokens * (1 + bonus)),
+      trainCash: Math.round(trainCash * (1 + bonus)),
+    };
+  }
+  rackHasCompute(item) {
+    const d = def(item);
+    if (!d) return false;
+    if (d.modular) return this.modularSpec(item).nodes > 0;
+    return (d.tokens || 0) > 0;
+  }
+  rackOutput(item) {
+    const d = def(item);
+    if (d.modular) {
+      const m = this.modularSpec(item);
+      return { tokens: m.tokens, cash: m.cash, trainTokens: m.trainTokens, trainCash: m.trainCash, ratio: m.powerRatio };
+    }
+    return { tokens: d.tokens || 0, cash: d.cash || 0, trainTokens: d.trainTokens || 0, trainCash: d.trainCash || 0, ratio: 1 };
+  }
+  buildCost(item) {
+    const d = def(item);
+    let total = (d?.price || 0) + this.bladeCost(item) * (item.blades || 0);
+    if (d?.modular) for (const c of this.rackComponents(item)) total += c.price;
+    return total;
+  }
+  sellValue(item) {
+    return Math.round(this.buildCost(item) * 0.55 * (0.85 + item.health * 0.15));
+  }
+  componentCount(item, id) { return (item.components || []).filter((x) => x === id).length; }
+  sanitizeComponents(type, list) {
+    const d = ITEMS[type];
+    if (!d?.modular || !Array.isArray(list)) return [];
+    let u = 0;
+    const out = [];
+    for (const id of list) {
+      const c = RACK_COMPONENTS[id];
+      if (!c || u + c.u > (d.u || 42)) continue;
+      out.push(id);
+      u += c.u;
+    }
+    return out;
+  }
+  installComponent(uidStr, compId) {
+    const item = this.items.find((i) => i.uid === uidStr);
+    if (!item) return { ok: false, reason: "Rack not found." };
+    const d = def(item);
+    if (!d?.modular) return { ok: false, reason: "This chassis is not modular." };
+    const c = RACK_COMPONENTS[compId];
+    if (!c) return { ok: false, reason: "Unknown component." };
+    if (!this.allUnlocked && this.level < c.level) {
+      return { ok: false, reason: `${c.name} unlocks at level ${c.level} · ${LEVELS[c.level - 1].name}.` };
+    }
+    const spec = this.modularSpec(item);
+    if (spec.freeU < c.u) return { ok: false, reason: `Only ${spec.freeU}U free. Remove a part or use a new chassis.` };
+    if (this.cash < c.price) return { ok: false, reason: "Not enough cash." };
+    const wasEmpty = spec.nodes === 0;
+    item.components = [...(item.components || []), compId];
+    this.cash -= c.price;
+    this.addXp(c.price * 0.5);
+    if (wasEmpty && this.autoCable) this.autoWire(item);
+    this.evaluate();
+    this.hooks.onTopologyChange?.();
+    this.hooks.onRackChange?.(item);
+    this.hooks.onToast?.(`${c.name} installed · −${this.moneyStr(c.price)}`, "build");
+    return { ok: true, item, cost: c.price };
+  }
+  removeComponent(uidStr, compId) {
+    const item = this.items.find((i) => i.uid === uidStr);
+    if (!item) return { ok: false, reason: "Rack not found." };
+    const list = item.components || [];
+    const idx = list.lastIndexOf(compId);
+    if (idx < 0) return { ok: false, reason: "No such component installed." };
+    const c = RACK_COMPONENTS[compId];
+    const refund = Math.round(c.price * 0.5);
+    list.splice(idx, 1);
+    item.components = list;
+    this.cash += refund;
+    this.evaluate();
+    this.hooks.onTopologyChange?.();
+    this.hooks.onRackChange?.(item);
+    this.hooks.onToast?.(`${c.name} removed · +${this.moneyStr(refund)}`, "sell");
+    return { ok: true, refund };
+  }
+
   /* ── blades ──────────────────────────────────────────────── */
   maxBlades(item) { return ITEMS[item.type]?.blades || 0; }
   bladeCost(item) {
@@ -189,12 +308,20 @@ export class Sim {
   }
   bladeFactor(item) { return 1 + (item.blades || 0) * 0.18; }
   bladePowerFactor(item) { return 1 + (item.blades || 0) * 0.07; }
-  effPower(item) { return (def(item)?.power || 0) * this.bladePowerFactor(item); }
-  effHeat(item) { return (def(item)?.heat || 0) * this.bladePowerFactor(item); }
-  bladeU(item) { return (item.blades || 0) * 2; }
+  effPower(item) {
+    const d = def(item);
+    if (d?.modular) return this.modularSpec(item).power;
+    return (d?.power || 0) * this.bladePowerFactor(item);
+  }
+  effHeat(item) {
+    const d = def(item);
+    if (d?.modular) return this.modularSpec(item).heatEff;
+    return (d?.heat || 0) * this.bladePowerFactor(item);
+  }
   addBlade(uidStr) {
     const item = this.items.find((i) => i.uid === uidStr);
     if (!item) return { ok: false, reason: "Not found." };
+    if (def(item)?.modular) return { ok: false, reason: "Use the rack builder to install components." };
     const max = this.maxBlades(item);
     if (!max) return { ok: false, reason: "This unit has no free blade bays." };
     if ((item.blades || 0) >= max) return { ok: false, reason: "All blade bays are full." };
@@ -491,7 +618,7 @@ export class Sim {
 
     for (const item of this.items) {
       const d = def(item);
-      s.assetValue += d.price + this.bladeCost(item) * (item.blades || 0);
+      s.assetValue += this.buildCost(item);
       if (item.fault) s.faults++;
 
       if (d.cat === "power") {
@@ -512,7 +639,7 @@ export class Sim {
       if (d.cat !== "compute") s.powerUse += this.effPower(item);
       if (d.cat === "compute") {
         computeItems.push(item);
-        if ((d.tokens || 0) > 0) s.racks += unitsOf(item);
+        if (this.rackHasCompute(item)) s.racks += unitsOf(item);
       }
     }
 
@@ -521,17 +648,35 @@ export class Sim {
     const links = [];
     for (const item of computeItems) {
       const d = def(item);
+      const spec = d.modular ? this.modularSpec(item) : null;
+      const hasCompute = d.modular ? spec.nodes > 0 : true;
+      item.powerShort = false;
+      item.netShort = false;
+
+      // An empty modular chassis is just furniture until a node goes in.
+      if (d.modular && !hasCompute) {
+        item.noPower = false;
+        item.noNet = false;
+        item.noCool = false;
+        item.online = false;
+        continue;
+      }
+
       const p = this.resolveSource(item, "power");
       item.noPower = !p;
       if (p) {
         s.powerUse += this.effPower(item);
         links.push({ from: p.uid, to: item.uid, kind: "power" });
       }
+      if (spec) {
+        item.powerShort = spec.powerRatio < 0.999;
+      }
 
       item.noNet = false;
+      item.netShort = !!(spec && spec.portsUsed > spec.ports);
       if ((d.ports || 0) > 0) {
         const n = this.resolveSource(item, "net");
-        if (!n) item.noNet = true;
+        if (!n || item.netShort) item.noNet = true;
         else {
           // One cable equals one switch/panel port, even for a 2-rack mainframe.
           s.portUse += 1;
@@ -575,23 +720,29 @@ export class Sim {
     let racksUnitsOnline = 0;
     for (const item of computeItems) {
       const d = def(item);
+      if (d.modular && this.modularSpec(item).nodes === 0) {
+        item.online = false;
+        item.hot = hot;
+        continue;
+      }
       item.online = !(item.noPower || item.noNet || item.noCool || hot || s.powerRatio <= 0.01);
       item.hot = hot;
-      if (!d.tokens) continue;
+      if (!this.rackHasCompute(item)) continue;
       if (item.online) racksUnitsOnline += unitsOf(item);
       else s.offlineRacks += unitsOf(item);
     }
 
     for (const item of computeItems) {
       const d = def(item);
-      if (!item.online || !d.tokens) continue;
+      if (!item.online || !this.rackHasCompute(item)) continue;
       const health = clamp(0.55 + item.health * 0.45, 0, 1);
-      const factor = health * s.powerRatio * thermal * this.bladeFactor(item);
+      const out = this.rackOutput(item);
+      const factor = health * s.powerRatio * thermal * this.bladeFactor(item) * out.ratio;
       const train = item.mode === "train";
-      s.income += (train ? d.trainCash : d.cash) * factor;
-      s.tokensRate += (d.tokens || 0) * factor;
+      s.income += (train ? out.trainCash : out.cash) * factor;
+      s.tokensRate += out.tokens * factor;
       if (train) {
-        s.trainingRate += (d.trainTokens || 0) * factor;
+        s.trainingRate += out.trainTokens * factor;
         s.trainingRacks++;
       } else s.cloudRacks++;
     }
@@ -617,8 +768,9 @@ export class Sim {
     this.addXp(d.price * 0.6);
     const item = {
       uid: uid(), type, x, z, rot: ((rot % 360) + 360) % 360,
-      mode: d.tokens > 0 ? "cloud" : "idle",
+      mode: (d.tokens > 0 || d.modular) ? "cloud" : "idle",
       health: 1, fault: false, faultAt: 0, blades: 0,
+      components: [],
     };
     this.items.push(item);
     this.autoWire(item);
@@ -638,7 +790,7 @@ export class Sim {
     if (idx < 0) return { ok: false, reason: "Not found." };
     const item = this.items[idx];
     const d = def(item);
-    const value = Math.round((d.price + this.bladeCost(item) * (item.blades || 0)) * 0.55 * (0.85 + item.health * 0.15));
+    const value = this.sellValue(item);
     this.items.splice(idx, 1);
     this.cables = this.cables.filter((c) => c.a !== item.uid && c.b !== item.uid);
     this.cash += value;
@@ -691,7 +843,7 @@ export class Sim {
 
   setMode(uidStr, mode) {
     const item = this.items.find((i) => i.uid === uidStr);
-    if (!item || !def(item).tokens) return { ok: false };
+    if (!item || !this.rackHasCompute(item)) return { ok: false };
     item.mode = mode === "train" ? "train" : "cloud";
     this.evaluate();
     this.hooks.onRackChange?.(item);
@@ -699,13 +851,11 @@ export class Sim {
   }
 
   serviceCost(item) {
-    const d = def(item);
-    return Math.max(50, Math.round(d.price * 0.06 * this.serviceDiscount()));
+    return Math.max(50, Math.round(this.buildCost(item) * 0.06 * this.serviceDiscount()));
   }
 
   repairCost(item) {
-    const d = def(item);
-    return Math.max(120, Math.round(d.price * 0.09 * this.serviceDiscount()));
+    return Math.max(120, Math.round(this.buildCost(item) * 0.09 * this.serviceDiscount()));
   }
 
   service(uidStr) {
@@ -845,7 +995,7 @@ export class Sim {
     if (!this.sandbox?.noFaults) {
       for (const item of this.items) {
         const d = def(item);
-        if (d.cat !== "compute" || !d.tokens) continue;
+        if (d.cat !== "compute" || !this.rackHasCompute(item)) continue;
         if (item.online) item.health = clamp(item.health - dt * 0.0035, 0.08, 1);
       }
     }
@@ -897,7 +1047,7 @@ export class Sim {
       if (this.botClock > 22) {
         this.botClock = 0;
         const worn = this.items
-          .filter((i) => def(i).cat === "compute" && def(i).tokens && i.health < 0.55)
+          .filter((i) => def(i).cat === "compute" && this.rackHasCompute(i) && i.health < 0.55)
           .sort((a, b) => a.health - b.health)[0];
         if (worn) {
           worn.health = 1;
@@ -925,7 +1075,7 @@ export class Sim {
     if (noPower) alerts.push({ severity: "warn", title: `${noPower} module${noPower > 1 ? "s" : ""} off-grid`, sub: "Lay a power cable from a source or PDU", kind: "power" });
     const noNet = this.items.filter((i) => i.noNet).length;
     if (noNet) alerts.push({ severity: "warn", title: `${noNet} link${noNet > 1 ? "s" : ""} down`, sub: "Lay a network cable to a switch or patch panel", kind: "network" });
-    const worn = this.items.filter((i) => def(i).cat === "compute" && def(i).tokens && i.health < 0.3).length;
+    const worn = this.items.filter((i) => def(i).cat === "compute" && this.rackHasCompute(i) && i.health < 0.3).length;
     if (worn) alerts.push({ severity: "warn", title: `${worn} rack${worn > 1 ? "s" : ""} need service`, sub: "Inspect with E", kind: "compute" });
     if (s.net < 0) alerts.push({ severity: "warn", title: "Negative cash flow", sub: `${this.moneyStr(s.net)}/min · rent and fuel`, kind: "cash" });
     return alerts;
@@ -966,11 +1116,14 @@ export class Sim {
 
   serialize() {
     return {
-      v: 2, mode: this.sandbox ? "sandbox" : "career", sandbox: this.sandbox,
+      v: 3, mode: this.sandbox ? "sandbox" : "career", sandbox: this.sandbox,
       siteId: this.siteId, unlockedSites: this.unlockedSites,
       cash: this.cash, xp: this.xp, level: this.level, tokens: this.tokens,
       lifetimeTokens: this.lifetimeTokens, completedContracts: this.completedContracts,
-      items: this.items.map(({ uid: id, type, x, z, rot, mode, health, fault, blades }) => ({ id, type, x, z, rot, mode, health, fault, blades: blades || 0 })),
+      items: this.items.map(({ uid: id, type, x, z, rot, mode, health, fault, blades, components }) => ({
+        id, type, x, z, rot, mode, health, fault, blades: blades || 0,
+        components: type && ITEMS[type]?.modular ? (components || []) : undefined,
+      })),
       cables: this.cables,
       offers: this.offers, contract: this.contract, objectiveIndex: this.objectiveIndex,
       completedObjectives: this.completedObjectives, time: this.time, temp: this.temp,
@@ -1015,6 +1168,7 @@ export class Sim {
         uid: i.id || uid(), type: i.type, x: i.x, z: i.z, rot: i.rot || 0,
         mode: i.mode || "cloud", health: typeof i.health === "number" ? i.health : 1,
         fault: !!i.fault, faultAt: 0, blades: clamp(Number(i.blades) || 0, 0, ITEMS[i.type].blades || 0),
+        components: this.sanitizeComponents(i.type, i.components),
       }));
       this.cables = Array.isArray(data.cables)
         ? data.cables.filter((c) => this.items.some((i) => i.uid === c.a) && this.items.some((i) => i.uid === c.b))

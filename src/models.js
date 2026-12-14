@@ -72,6 +72,7 @@ function rackFaceTexture(def) {
   const key = "rackface:" + def.id;
   if (TEX.has(key)) return TEX.get(key);
   const wide = def.id === "mainframe";
+  const modular = def.id === "modular";
   const W = wide ? 1024 : 512;
   const H = wide ? 768 : 1024;
   const c = canvas(W, H);
@@ -104,14 +105,14 @@ function rackFaceTexture(def) {
 
   // header
   x.fillStyle = accent;
-  x.font = "800 78px Bahnschrift, Arial, sans-serif";
-  x.fillText(wide ? "T6" : `T${def.tier}`, 36, 106);
+  x.font = modular ? "800 64px Bahnschrift, Arial, sans-serif" : "800 78px Bahnschrift, Arial, sans-serif";
+  x.fillText(modular ? "42U" : wide ? "T6" : `T${def.tier}`, 36, 106);
   x.fillStyle = def.id === "mainframe" ? "#1a2026" : "#e8eef5";
   x.font = "700 27px Bahnschrift, Arial, sans-serif";
-  x.fillText(def.name.toUpperCase(), wide ? 150 : 160, 62);
+  x.fillText(def.name.toUpperCase(), modular ? 166 : wide ? 150 : 160, 62);
   x.fillStyle = def.id === "mainframe" ? "#4c565d" : "#7d8b99";
   x.font = "500 15px Consolas, monospace";
-  x.fillText(wide ? "HELIOS · 8 BLADE BAYS · LIQUID" : (def.chip || "").toUpperCase().slice(0, 34), wide ? 152 : 36, 92);
+  x.fillText(wide ? "HELIOS · 8 BLADE BAYS · LIQUID" : modular ? "MODULAR CHASSIS · 5 PART TYPES · AIR" : (def.chip || "").toUpperCase().slice(0, 34), wide ? 152 : 36, 92);
   x.fillStyle = accent;
   x.fillRect(36, 118, W - 72, 2);
 
@@ -150,7 +151,7 @@ function rackFaceTexture(def) {
   x.fillText("TOKENS / s", sx + 14, screenY + 24);
   x.fillStyle = accent;
   x.font = "700 26px Consolas, monospace";
-  const tokRate = def.tokens ? (def.tokens * 1.1).toFixed(1) + "k" : "IDLE";
+  const tokRate = def.tokens ? (def.tokens * 1.1).toFixed(1) + "k" : modular ? "42U" : "IDLE";
   x.fillText(tokRate, sx + 14, screenY + 52);
   x.fillStyle = "rgba(160,180,200,.75)";
   x.font = "500 13px Consolas, monospace";
@@ -217,6 +218,29 @@ function rackFaceTexture(def) {
         x.fillText(`BLADE ${cx * 4 + ry + 1}`, bx + cw - 100, by + ch - 12);
       }
     }
+  } else if (modular) {
+    // empty 42U field: blank rails and U labels, no fake node LEDs
+    const rows = 12;
+    const gap = 6;
+    const rowH = (bottom - top - gap * (rows - 1)) / rows;
+    for (let i = 0; i < rows; i++) {
+      const y = top + i * (rowH + gap);
+      x.fillStyle = i % 2 ? "#111820" : "#0d141b";
+      rr(x, 36, y, W - 72, rowH, 2.5); x.fill();
+      x.strokeStyle = "rgba(255,255,255,.05)"; x.lineWidth = 1; x.stroke();
+      x.fillStyle = "rgba(3,5,8,.8)";
+      for (let v = 0; v < 16; v++) x.fillRect(52 + v * 12, y + rowH * 0.3, 7, rowH * 0.4);
+      x.fillStyle = "rgba(170,190,210,.28)";
+      x.font = "500 9px Consolas, monospace";
+      x.fillText(`U${String(42 - i * 3).padStart(2, "0")}`, W - 186, y + rowH / 2 + 3);
+      x.fillStyle = "#0b1015";
+      rr(x, W - 66, y + 3, 12, rowH - 6, 2); x.fill();
+      x.fillStyle = "rgba(255,255,255,.12)";
+      x.fillRect(W - 64, y + 4, 1, rowH - 8);
+    }
+    x.fillStyle = accent;
+    x.font = "600 12px Consolas, monospace";
+    x.fillText("EMPTY BAYS · INSTALL PARTS", 48, top + 18);
   } else {
     const rows = 13;
     const gap = 5;
@@ -257,7 +281,7 @@ function rackFaceTexture(def) {
   x.font = "600 12px Consolas, monospace";
   x.fillText("HELIOS SYSTEMS", 34, H - 16);
   x.fillStyle = "rgba(200,214,228,.35)";
-  x.fillText(`SN ${def.id.toUpperCase()}-${String(def.tier || 0).padStart(2, "0")} · ${def.cooling ? def.cooling.toUpperCase() : "AIR"}-COOLED`, W - 300, H - 16);
+  x.fillText(`SN ${modular ? "M42" : def.id.toUpperCase() + "-" + String(def.tier || 0).padStart(2, "0")} · ${def.cooling ? def.cooling.toUpperCase() : "AIR"}-COOLED`, W - 300, H - 16);
 
   // subtle scanline / glow
   x.fillStyle = "rgba(90,150,200,.035)";
@@ -695,7 +719,7 @@ function deviceScreen(parent, kind, w, h, x, y, z, ry = 0) {
 /* ── rack ──────────────────────────────────────────────────── */
 const RACK_H = {
   starter: 2.02, standard: 2.1, enterprise: 2.18, hpc: 2.3, aipod: 2.42,
-  mainframe: 2.42, storage: 1.96, allflash: 2.04,
+  mainframe: 2.42, modular: 2.2, storage: 1.96, allflash: 2.04,
 };
 
 function buildRack(def) {
@@ -755,6 +779,14 @@ function buildRack(def) {
   // rear door
   const rearMat = new THREE.MeshStandardMaterial({ map: louverTexture("#10161c"), metalness: 0.3, roughness: 0.7 });
   plane(w * 0.82, h * 0.76, rearMat, 0, h * 0.48, -d / 2 - 0.004, g, 0, Math.PI);
+
+  // modular node handles: dense front, reads as 42U of mixed parts
+  if (def.id === "modular") {
+    for (let i = 0; i < 12; i++) {
+      const y = 0.3 + i * 0.135;
+      box(w * 0.7, 0.026, 0.028, i % 3 === 0 ? MAT.steel : MAT.steelDark, 0, y, d / 2 + 0.035, g, false);
+    }
+  }
 
   // storage sled handles
   if (def.id === "storage" || def.id === "allflash") {
@@ -1455,6 +1487,7 @@ export function buildModel(type) {
     case "hpc":
     case "aipod":
     case "mainframe":
+    case "modular":
     case "storage":
     case "allflash":
       g = buildRack(def); break;

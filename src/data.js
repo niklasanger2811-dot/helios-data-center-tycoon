@@ -85,6 +85,15 @@ export const ITEMS = {
     desc: "Tier 1 rack. GTR 1066, RXT 4069, Ryzen 5. 650 W, 32 GB. Needs power, air and network.",
     upgrade: "standard",
   },
+  modular: {
+    id: "modular", name: "Modular rack 42U", cat: "compute", model: "modular", tier: 0,
+    modular: true, u: 42, basePowerCap: 1.5, basePorts: 2,
+    price: 2600, level: 1, size: [1, 1], sub: "42U · Custom build", accent: "#5fd8ff",
+    power: 0.18, heat: 0.1, cooling: "air", ports: 1,
+    tokens: 0, cash: 0, trainTokens: 0, trainCash: 0,
+    chip: "42U · 5 component types",
+    desc: "Empty 42U chassis. Install compute nodes, GPU nodes, PSUs, fabric cards and fan trays. Every part changes output, draw, heat and internal ports.",
+  },
   standard: {
     id: "standard", name: "Standard rack", cat: "compute", model: "standard", tier: 2,
     blades: 4,
@@ -295,6 +304,43 @@ export const ITEMS = {
   },
 };
 
+/* Modular rack parts. u = rack units, power = draw, powerCap = added PSU
+ * headroom, ports = internal switch ports, outputBonus/heatCut = multipliers. */
+export const RACK_COMPONENTS = {
+  cpu1u: {
+    id: "cpu1u", name: "1U compute node", short: "CPU", u: 1, price: 1400, level: 1,
+    power: 0.42, heat: 0.4, tokens: 10, cash: 12, trainTokens: 30, trainCash: 4,
+    accent: "#5fd8ff",
+    desc: "Dense 1U server. Two CPUs, 64 GB. The workhorse of the rack.",
+  },
+  gpu2u: {
+    id: "gpu2u", name: "2U GPU node", short: "GPU", u: 2, price: 5200, level: 7,
+    power: 1.3, heat: 1.15, tokens: 45, cash: 65, trainTokens: 120, trainCash: 20,
+    accent: "#c78bff",
+    desc: "Dual accelerator node. Big token output and big heat. Plan the PSU and the air.",
+  },
+  psu2u: {
+    id: "psu2u", name: "2U 2.4 kW PSU", short: "PSU", u: 2, price: 950, level: 1,
+    power: 0.02, heat: 0.02, tokens: 0, cash: 0, trainTokens: 0, trainCash: 0, ports: 0,
+    powerCap: 2.4, accent: "#f2b544",
+    desc: "Adds 2.4 kW of internal power headroom. Overload the PSU budget and the rack throttles.",
+  },
+  fabric1u: {
+    id: "fabric1u", name: "1U fabric card", short: "NIC", u: 1, price: 1100, level: 1,
+    power: 0.06, heat: 0.04, tokens: 0, cash: 0, trainTokens: 0, trainCash: 0, ports: 8,
+    outputBonus: 0.06, accent: "#8bd450",
+    desc: "Eight internal ports and +6% rack output. Install one before you fill the chassis with nodes. The output bonus caps at +15%.",
+  },
+  fan1u: {
+    id: "fan1u", name: "1U fan tray", short: "AIR", u: 1, price: 420, level: 1,
+    power: 0.04, heat: 0, tokens: 0, cash: 0, trainTokens: 0, trainCash: 0, ports: 0,
+    heatCut: 0.08, accent: "#4fd8ef",
+    desc: "High-static fan tray. Cuts rack heat by 8%. Stack up to 30% total.",
+  },
+};
+
+export const COMPONENT_LIST = Object.values(RACK_COMPONENTS);
+
 export const ITEM_LIST = Object.values(ITEMS);
 
 export const LEVELS = [
@@ -364,9 +410,9 @@ export const OBJECTIVES = [
     progress: (s) => [s.items.filter((i) => ITEMS[i.type].cat === "network").length, 1],
   },
   {
-    id: "racks", title: "First compute", text: "Place two Starter racks and give them power, air and network.",
+    id: "racks", title: "First compute", text: "Place two compute racks with nodes and give them power, air and network.",
     reward: 2500,
-    progress: (s) => [s.items.filter((i) => ITEMS[i.type].cat === "compute" && ITEMS[i.type].tokens > 0).length, 2],
+    progress: (s) => [s.items.filter((i) => s.rackHasCompute(i)).length, 2],
   },
   {
     id: "online", title: "Green lights, everywhere", text: "Get every rack online at the same time. Check the amber warnings.",
@@ -417,6 +463,7 @@ export const FACTS = [
 ];
 
 export function statLine(def) {
+  if (def.modular) return `42U · ${def.basePowerCap} kW base PSU · air`;
   if (def.node === "power") return `${def.ports} outlets · PDU`;
   if (def.node === "liquid") return `${def.ports} ports · liquid splitter`;
   if (def.node === "net") return `${def.ports} ports · passive panel`;

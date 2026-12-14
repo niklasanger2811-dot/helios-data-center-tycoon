@@ -1,6 +1,6 @@
 import {
   ITEMS, ITEM_LIST, CATEGORIES, OBJECTIVES, LEVELS, levelForXp, statLine,
-  SITES, siteById,
+  SITES, siteById, COMPONENT_LIST,
 } from "./data.js";
 import { fmtMoney, fmtMoneyExact, fmtNum, fmtRate, fmtTime, fmtKW, clamp } from "./util.js";
 
@@ -230,6 +230,12 @@ export class UI {
       if (bladeBtn) {
         if (bladeBtn.dataset.blade === "add") this.actions.addBlade(this.rackUid);
         else this.actions.removeBlade(this.rackUid);
+        return;
+      }
+      const compBtn = e.target.closest("[data-comp]");
+      if (compBtn) {
+        if (compBtn.dataset.compAct === "add") this.actions.addComponent(this.rackUid, compBtn.dataset.comp);
+        else this.actions.removeComponent(this.rackUid, compBtn.dataset.comp);
         return;
       }
       const cutBtn = e.target.closest("[data-cut]");
@@ -500,22 +506,37 @@ export class UI {
     const item = this.sim.items.find((i) => i.uid === this.hoverUid);
     if (!item) { el.classList.add("hidden"); return; }
     const d = ITEMS[item.type];
+    const modular = !!d.modular;
+    const hasCompute = this.sim.rackHasCompute(item);
     let status = "ONLINE";
     let statusColor = "green";
-    if (item.fault) { status = "FAULT"; statusColor = "red"; }
+    if (modular && !hasCompute) { status = "EMPTY"; statusColor = "amber"; }
+    else if (item.fault) { status = "FAULT"; statusColor = "red"; }
     else if (item.noPower) { status = "NO POWER"; statusColor = "red"; }
+    else if (item.netShort) { status = "NET PORTS FULL"; statusColor = "red"; }
     else if (item.noNet) { status = "NO NETWORK"; statusColor = "red"; }
     else if (item.noCool) { status = "NO COOLING"; statusColor = "red"; }
     else if (item.hot) { status = "THERMAL"; statusColor = "red"; }
-    else if (d.cat === "compute" && item.health < 0.35) { status = "SERVICE DUE"; statusColor = "amber"; }
-    else if (d.cat === "compute" && !item.online) { status = "OFFLINE"; statusColor = "amber"; }
+    else if (d.cat === "compute" && hasCompute && item.health < 0.35) { status = "SERVICE DUE"; statusColor = "amber"; }
+    else if (d.cat === "compute" && hasCompute && !item.online) { status = "OFFLINE"; statusColor = "amber"; }
 
     const bonus = this.sim.bonusRevenue();
     const dEff = ITEMS[item.type];
     let s1label = "OUTPUT", s1 = "—";
     let s2label = "DRAW", s2 = fmtKW(dEff.power || 0);
     let s3label = "STATUS", s3 = status;
-    if (dEff.cat === "compute" && dEff.tokens) {
+    if (modular) {
+      const m = this.sim.modularSpec(item);
+      const out = this.sim.rackOutput(item);
+      const train = item.mode === "train";
+      s1label = train ? "TRAINING" : "OUTPUT";
+      s1 = hasCompute
+        ? (train ? `${fmtNum(out.trainTokens)} tok/s` : `${fmtNum(out.tokens)} tok/s`)
+        : "EMPTY CHASSIS";
+      s2label = "INTERNAL";
+      s2 = `${m.portsUsed}/${m.ports} ports · ${fmtKW(m.powerCap)} PSU`;
+      s3label = "STATUS";
+    } else if (dEff.cat === "compute" && dEff.tokens) {
       const train = item.mode === "train";
       s1label = train ? "TRAINING" : "REVENUE";
       s1 = train ? `${fmtNum(dEff.trainTokens)} tok/s` : fmtMoney(dEff.cash * (1 + bonus)) + "/m";
@@ -542,20 +563,22 @@ export class UI {
       s1label = "EFFECT"; s1 = dEff.sub;
       s2label = "DRAW"; s2 = fmtKW(dEff.power);
     }
-    const sig = `${item.uid}|${status}|${item.mode}|${item.health < 0.35}`;
+    const sig = `${item.uid}|${status}|${item.mode}|${item.health < 0.35}|${item.components?.length || 0}|${item.netShort ? 1 : 0}|${item.powerShort ? 1 : 0}`;
     if (sig === this.hoverSig) { el.classList.remove("hidden"); return; }
     this.hoverSig = sig;
-    const tier = dEff.tier ? "T" + dEff.tier : (dEff.cat === "compute" ? "STORAGE" : dEff.cat.toUpperCase());
+        const tier = dEff.modular ? "MODULAR" : dEff.tier ? "T" + dEff.tier : (dEff.cat === "compute" ? "STORAGE" : dEff.cat.toUpperCase());
+    const statusClass = (s3label === "STATUS" || s3label === "MODE") ? statusColor : "";
     el.innerHTML = `
       <div class="hc-top"><span class="hc-name">${esc(dEff.name)}</span><span class="hc-tier">${esc(tier)}</span></div>
       <div class="hc-sub">${esc(dEff.chip || dEff.sub)}</div>
       <div class="hc-stats">
         <div><span>${s1label}</span><b>${esc(String(s1))}</b></div>
-        <div><span>${s2label}</span><b class="${statusColor}">${esc(String(s2))}</b></div>
-        <div><span>${s3label}</span><b>${esc(String(s3))}</b></div>
+        <div><span>${s2label}</span><b>${esc(String(s2))}</b></div>
+        <div><span>${s3label}</span><b class="${statusClass}">${esc(String(s3))}</b></div>
       </div>
       ${item.fault ? `<div class="hc-warn">${icon("warning")} Faulted · press E to repair</div>` :
-        (item.health !== undefined && dEff.cat === "compute" && dEff.tokens && item.health < 0.35) ? `<div class="hc-warn">${icon("warning")} Service due · press E</div>` :
+        (modular && !hasCompute) ? `<div class="hc-warn">${icon("build")} Empty · press E to build</div>` :
+        (item.health !== undefined && dEff.cat === "compute" && hasCompute && item.health < 0.35) ? `<div class="hc-warn">${icon("warning")} Service due · press E</div>` :
         `<div class="hc-warn ok">${icon("check")} Linked · press E to inspect</div>`}
     `;
     el.classList.remove("hidden");
@@ -630,6 +653,7 @@ export class UI {
   }
 
   chipsFor(it) {
+    if (it.modular) return `<span class="kw-chip">42U BUILD</span><span class="cool-chip">AIR · MODULAR</span>`;
     if (it.cat === "compute" && it.tokens) return `<span class="kw-chip">${fmtKW(it.power)}</span><span class="cool-chip">${it.cooling === "liquid" ? "LIQUID" : "AIR"}</span>`;
     if (it.node === "power") return `<span class="kw-chip">${it.ports} OUTLETS</span>`;
     if (it.node === "liquid") return `<span class="cool-chip">${it.ports} PORTS · LIQUID</span>`;
@@ -650,6 +674,7 @@ export class UI {
   /* ── rack inspector ───────────────────────────────────────── */
   openRack(uid) {
     this.rackUid = uid;
+    this.dom.rackBody.scrollTop = 0;
     this.dom.rackDrawer.classList.remove("hidden");
     this.dom.rackDrawer.style.animation = "none";
     void this.dom.rackDrawer.offsetWidth;
@@ -667,7 +692,7 @@ export class UI {
   refreshRack() {
     if (this.rackUid && !this.dom.rackDrawer.classList.contains("hidden")) {
       const now = performance.now();
-      if (now - this.lastRackRender > 420) {
+      if (now - this.lastRackRender > 900) {
         this.lastRackRender = now;
         this.renderRack();
       }
@@ -679,36 +704,42 @@ export class UI {
     if (!item) { this.closeRackDrawer(); return; }
     const d = ITEMS[item.type];
     const dom = this.dom;
+    const keepScroll = dom.rackBody.scrollTop;
     dom.rackKicker.textContent = `${d.cat.toUpperCase()} · ${d.sub}`;
     dom.rackTitle.textContent = d.name;
-    dom.rackTier.textContent = d.tier ? "TIER " + d.tier : d.cat === "compute" ? "STORAGE" : d.cat.toUpperCase();
+    dom.rackTier.textContent = d.modular ? "MODULAR · 42U" : d.tier ? "TIER " + d.tier : d.cat === "compute" ? "STORAGE" : d.cat.toUpperCase();
     const thumb = this.thumbs[item.type];
     if (thumb) { dom.rackImage.src = thumb; dom.rackImage.style.display = ""; }
     else { dom.rackImage.style.display = "none"; }
 
+    const isModular = !!d.modular;
+    const spec = isModular ? this.sim.modularSpec(item) : null;
+    const hasCompute = isModular ? spec.nodes > 0 : !!d.tokens;
     let status = "ONLINE", statusCls = "";
-    if (item.fault) { status = "FAULT"; statusCls = "offline"; }
+    if (isModular && !hasCompute) { status = "EMPTY CHASSIS"; statusCls = "warn"; }
+    else if (item.fault) { status = "FAULT"; statusCls = "offline"; }
     else if (item.noPower) { status = "NO POWER"; statusCls = "offline"; }
+    else if (item.netShort) { status = "NET PORTS FULL"; statusCls = "offline"; }
     else if (item.noNet) { status = "NO NETWORK"; statusCls = "offline"; }
     else if (item.noCool) { status = "NO COOLING"; statusCls = "offline"; }
     else if (item.hot) { status = "THERMAL SHUTDOWN"; statusCls = "offline"; }
-    else if (d.cat === "compute" && d.tokens && !item.online) { status = "THROTTLED"; statusCls = "warn"; }
-    else if (d.cat === "compute" && d.tokens && item.health < 0.35) { status = "SERVICE DUE"; statusCls = "warn"; }
-    else if (item.fault) { status = "FAULT"; statusCls = "offline"; }
+    else if (isModular && item.powerShort) { status = "PSU LIMIT"; statusCls = "warn"; }
+    else if (d.cat === "compute" && hasCompute && !item.online) { status = "THROTTLED"; statusCls = "warn"; }
+    else if (d.cat === "compute" && hasCompute && item.health < 0.35) { status = "SERVICE DUE"; statusCls = "warn"; }
     dom.rackStatus.textContent = status;
     dom.rackStatus.className = "rack-status " + statusCls;
 
     const bonus = this.sim.bonusRevenue();
     const projBonus = this.sim.bonusProject();
     const healthPct = item.health != null ? Math.round(item.health * 100) : 100;
-    const isRack = d.cat === "compute" && !!d.tokens;
-    const isStorage = d.cat === "compute" && !d.tokens;
+    const isRack = d.cat === "compute" && (!!d.tokens || isModular);
+    const isStorage = d.cat === "compute" && !d.tokens && !isModular;
     const isFacility = ["power", "cooling", "network", "facility"].includes(d.cat);
     const chips = [
-      d.tier ? `<span class="rack-chip accent">TIER ${d.tier}</span>` : "",
+      d.modular ? `<span class="rack-chip accent">42U MODULAR</span>` : d.tier ? `<span class="rack-chip accent">TIER ${d.tier}</span>` : "",
       d.cooling ? `<span class="rack-chip">${d.cooling === "liquid" ? "LIQUID COOLED" : "AIR COOLED"}</span>` : "",
-      d.chip ? `<span class="rack-chip">${esc(d.chip)}</span>` : "",
-      item.online ? `<span class="rack-chip live">● LINKED</span>` : "",
+      isModular ? `<span class="rack-chip">${spec.nodes} NODES · ${spec.u}U</span>` : d.chip ? `<span class="rack-chip">${esc(d.chip)}</span>` : "",
+      item.online && hasCompute ? `<span class="rack-chip live">● LINKED</span>` : "",
       `<span class="rack-chip">GRID ${item.x}, ${item.z}</span>`,
     ].join("");
 
@@ -720,45 +751,54 @@ export class UI {
       const bladeMax = this.sim.maxBlades(item);
       const bladeCount = item.blades || 0;
       const bladeCost = this.sim.bladeCost(item);
-      const factor = item.online ? healthFactor * this.sim.stats.throttle * this.sim.bladeFactor(item) : 0;
-      const cash = (train ? d.trainCash : d.cash) * (1 + bonus) * factor;
-      const toks = (d.tokens || 0) * factor;
-      const trainRate = d.trainTokens * factor;
+      const out = this.sim.rackOutput(item);
+      const psuFactor = isModular ? spec.powerRatio : 1;
+      const factor = item.online ? healthFactor * this.sim.stats.throttle * (isModular ? psuFactor : this.sim.bladeFactor(item)) : 0;
+      const cash = (train ? out.trainCash : out.cash) * (1 + bonus) * factor;
+      const toks = out.tokens * factor;
+      const trainRate = out.trainTokens * factor;
       body += `
         <div class="stat-grid">
-          <div class="stat"><span>${train ? "TRAINING OUTPUT" : "EST. REVENUE"}</span><b class="${factor > 0 ? "green" : "red"}">${train ? fmtNum(trainRate) + " tok/s" : fmtMoney(cash) + "/min"}</b></div>
-          <div class="stat"><span>TOKENS PRODUCED</span><b class="cyan">${fmtNum(toks)}/s</b></div>
-          <div class="stat"><span>POWER DRAW</span><b>${fmtKW(this.sim.effPower(item))}</b></div>
-          <div class="stat"><span>HEAT LOAD</span><b class="amber">${fmtKW(this.sim.effHeat(item))}</b></div>
-          <div class="stat"><span>NETWORK</span><b>${d.ports} port${d.ports > 1 ? "s" : ""}</b></div>
+          <div class="stat"><span>${train ? "TRAINING OUTPUT" : "EST. REVENUE"}</span><b class="${factor > 0 ? "green" : "red"}">${hasCompute ? (train ? fmtNum(trainRate) + " tok/s" : fmtMoney(cash) + "/min") : "—"}</b></div>
+          <div class="stat"><span>TOKENS PRODUCED</span><b class="cyan">${hasCompute ? fmtNum(toks) + "/s" : "—"}</b></div>
+          <div class="stat"><span>POWER DRAW</span><b>${fmtKW(this.sim.effPower(item))}${isModular ? ` / ${fmtKW(spec.powerCap)} PSU` : ""}</b></div>
+          <div class="stat"><span>HEAT LOAD</span><b class="amber">${fmtKW(this.sim.effHeat(item))}${isModular && spec.heatCut > 0 ? ` · −${Math.round(spec.heatCut * 100)}%` : ""}</b></div>
+          <div class="stat"><span>NETWORK</span><b>${isModular ? `${spec.portsUsed}/${spec.ports} internal` : `${d.ports} port${d.ports > 1 ? "s" : ""}`}</b></div>
           <div class="stat"><span>PROJECT BONUS</span><b>${projBonus > 0 ? "+" + Math.round(projBonus * 100) + "%" : "—"}</b></div>
         </div>
+        ${hasCompute ? `
         <div class="rack-section">
           <div class="section-title"><span>WORKLOAD MODE</span><span>${train ? "PROJECT FEED" : "CUSTOMER INFERENCE"}</span></div>
           <div class="mode-select">
             <button class="mode-btn ${!train ? "active" : ""}" data-mode="cloud">
               <b>${icon("network")} Cloud</b>
-              <span>${fmtMoney(d.cash * (1 + bonus))}/min · ${fmtNum(d.tokens)} tok/s</span>
+              <span>${fmtMoney(out.cash * (1 + bonus))}/min · ${fmtNum(out.tokens)} tok/s</span>
             </button>
             <button class="mode-btn ${train ? "active" : ""}" data-mode="train">
               <b>${icon("projects")} Training</b>
-              <span>${fmtNum(d.trainTokens)} tok/s · ${fmtMoney(d.trainCash)}/min</span>
+              <span>${fmtNum(out.trainTokens)} tok/s · ${fmtMoney(out.trainCash)}/min</span>
             </button>
           </div>
           ${train && !this.sim.contract ? `<div class="rack-notice">${icon("warning")} Training output is idle. Accept a project to put it to work.</div>` : ""}
           ${train && this.sim.contract ? `<div class="rack-notice ok">${icon("projects")} Feeding <b>&nbsp;${esc(this.sim.contract.name)}&nbsp;</b> · ${this.sim.contractEta() < Infinity ? fmtTime(this.sim.contractEta()) + " remaining" : "waiting for another rack"}</div>` : ""}
-        </div>
+        </div>` : `
+        <div class="rack-section">
+          <div class="rack-notice">${icon("build")} Empty 42U chassis. Add a compute node below, then cable the rack. A fabric card raises the internal port count.</div>
+        </div>`}
         <div class="rack-section">
           <div class="section-title"><span>CONDITION</span><span>${healthPct}%</span></div>
           <div class="wear-row"><div class="meter"><i style="width:${healthPct}%;background:${healthPct > 55 ? "linear-gradient(90deg,#2f9568,#61e0a2)" : healthPct > 30 ? "linear-gradient(90deg,#b98322,#f2c055)" : "linear-gradient(90deg,#a33b32,#ff6d5e)"}"></i></div><span>${healthPct > 80 ? "NOMINAL" : healthPct > 45 ? "WORN" : "SERVICE REQUIRED"}</span></div>
           ${item.fault ? `<div class="rack-notice critical">${icon("warning")} Fault logged on this unit. Repair it before it drags the hall down.</div>` : ""}
-          ${item.noPower ? `<div class="rack-notice critical">${icon("power")} No power cable. Lay one from a generator, UPS or PDU. Press L.</div>` : ""}
-          ${item.noCool ? `<div class="rack-notice critical">${icon("cooling")} No ${d.cooling} coolant line. Lay one from a matching cooler or manifold.</div>` : ""}
-          ${item.noNet ? `<div class="rack-notice critical">${icon("network")} No network cable. Lay one to a switch or patch panel, or free up ports.</div>` : ""}
-          ${this.sim.temp > 40 ? `<div class="rack-notice critical">${icon("temp")} Room at ${this.sim.temp.toFixed(1)} °C. Thermal throttling is active.</div>` : ""}
-          ${this.sim.stats.powerRatio < 0.999 ? `<div class="rack-notice critical">${icon("power")} Grid overloaded: ${this.sim.stats.powerRatio * 100 | 0}% power delivered.</div>` : ""}
-          ${!item.fault && !item.noPower && !item.noCool && !item.noNet && !item.hot && healthPct > 80 && this.sim.temp <= 40 ? `<div class="rack-notice ok">${icon("check")} All services nominal. The rack is earning.</div>` : ""}
+          ${hasCompute && item.noPower ? `<div class="rack-notice critical">${icon("power")} No power cable. Lay one from a generator, UPS or PDU. Press L.</div>` : ""}
+          ${hasCompute && item.netShort ? `<div class="rack-notice critical">${icon("network")} ${spec.portsUsed} compute nodes share only ${spec.ports} internal ports. Add a fabric card.</div>` : ""}
+          ${hasCompute && !item.netShort && item.noNet ? `<div class="rack-notice critical">${icon("network")} No network cable. Lay one to a switch or patch panel, or free up ports.</div>` : ""}
+          ${hasCompute && item.noCool ? `<div class="rack-notice critical">${icon("cooling")} No ${d.cooling} coolant line. Lay one from a matching cooler or manifold.</div>` : ""}
+          ${hasCompute && isModular && item.powerShort ? `<div class="rack-notice critical">${icon("power")} Internal PSU budget ${fmtKW(spec.powerCap)} for ${fmtKW(spec.power)} draw. Install a PSU or remove a node.</div>` : ""}
+          ${hasCompute && this.sim.temp > 40 ? `<div class="rack-notice critical">${icon("temp")} Room at ${this.sim.temp.toFixed(1)} °C. Thermal throttling is active.</div>` : ""}
+          ${hasCompute && this.sim.stats.powerRatio < 0.999 ? `<div class="rack-notice critical">${icon("power")} Grid overloaded: ${this.sim.stats.powerRatio * 100 | 0}% power delivered.</div>` : ""}
+          ${hasCompute && !item.fault && !item.noPower && !item.noCool && !item.noNet && !item.hot && !item.powerShort && healthPct > 80 && this.sim.temp <= 40 ? `<div class="rack-notice ok">${icon("check")} All services nominal. The rack is earning.</div>` : ""}
         </div>
+        ${isModular ? this.renderRackBuilder(item, spec) : `
         <div class="rack-section">
           <div class="section-title"><span>RACK LOADOUT · 42U</span><span>${bladeCount * 2}U USED · ${bladeMax - bladeCount} ${bladeMax - bladeCount === 1 ? "BAY" : "BAYS"} FREE</span></div>
           <div class="loadout-bar"><i style="width:${clamp((bladeCount * 2 / 42) * 100, 0, 100)}%"></i></div>
@@ -771,7 +811,7 @@ export class UI {
             <button class="btn ghost" data-blade="remove" ${bladeCount > 0 ? "" : "disabled"}>REMOVE BLADE</button>
           </div>
           <div class="mini-note">Each 2U compute blade adds 18% output and 7% power draw. This chassis holds ${bladeMax}.</div>
-        </div>`;
+        </div>`}`;
     } else if (isStorage) {
       const vaultOn = !item.noPower && !item.noNet;
       body += `
@@ -837,6 +877,7 @@ export class UI {
     }
 
     dom.rackBody.innerHTML = body;
+    dom.rackBody.scrollTop = keepScroll;
 
     // footer
     let actions = "";
@@ -854,13 +895,66 @@ export class UI {
     const svc = item.fault ? this.sim.repairCost(item) : this.sim.serviceCost(item);
     const svcLabel = item.fault ? "REPAIR" : d.cat === "compute" ? "SERVICE" : "DIAGNOSTIC";
     const canService = item.fault || (d.cat === "compute" && item.health < 0.995);
-    const sellValue = Math.round(d.price * 0.55 * (0.85 + item.health * 0.15));
+    const sellValue = this.sim.sellValue(item);
     actions += `<div class="action-row">
       <button class="btn ghost" data-act="service" ${canService && this.sim.cash >= svc ? "" : "disabled"}>${svgWrench()} ${svcLabel} · $${svc.toLocaleString("en-US")}</button>
       <button class="btn ghost danger" data-act="sell">${icon("close")} SELL · +${fmtMoney(sellValue)}</button>
     </div>
     <div class="mini-note">${esc(d.name)} · ${esc(d.chip || d.sub)} · HELIOS SYSTEMS</div>`;
     dom.rackActions.innerHTML = actions;
+  }
+
+  renderRackBuilder(item, spec) {
+    const d = ITEMS[item.type];
+    const counts = {};
+    for (const c of COMPONENT_LIST) counts[c.id] = this.sim.componentCount(item, c.id);
+    const units = [];
+    for (const c of spec.components) for (let i = 0; i < c.u; i++) units.push(c.accent);
+    while (units.length < d.u) units.push(null);
+    const cards = COMPONENT_LIST.map((c) => {
+      const count = counts[c.id] || 0;
+      const locked = this.sim.level < c.level && !this.sim.allUnlocked;
+      const noU = spec.freeU < c.u;
+      const noCash = this.sim.cash < c.price;
+      const tags = [];
+      if (c.tokens) tags.push(`${fmtNum(c.tokens)} tok/s`, `${fmtMoney(c.cash)}/min`);
+      if (c.powerCap) tags.push(`+${fmtKW(c.powerCap)} PSU`);
+      if (c.ports) tags.push(`+${c.ports} ports`);
+      if (c.outputBonus) tags.push(`+${Math.round(c.outputBonus * 100)}% output`);
+      if (c.heatCut) tags.push(`−${Math.round(c.heatCut * 100)}% heat`);
+      tags.push(`${fmtKW(c.power)} draw`);
+      if (c.heat) tags.push(`${fmtKW(c.heat)} heat`);
+      return `<div class="component-card ${locked ? "locked" : ""}" style="--comp:${c.accent}">
+        <div class="comp-head">
+          <span class="comp-badge">${c.short}</span>
+          <div class="comp-name"><b>${esc(c.name)}</b><small>${c.u}U · ${locked ? `LEVEL ${c.level}` : fmtMoney(c.price)}</small></div>
+          <span class="comp-qty">×${count}</span>
+        </div>
+        <p>${esc(c.desc)}</p>
+        <div class="comp-tags">${tags.map((t) => `<span>${t}</span>`).join("")}</div>
+        <div class="comp-actions">
+          <button class="comp-btn" data-comp="${c.id}" data-comp-act="remove" ${count > 0 ? "" : "disabled"} title="Remove one">−</button>
+          <button class="comp-btn add" data-comp="${c.id}" data-comp-act="add" ${locked || noU || noCash ? "disabled" : ""}>${icon("plus")} ${locked ? "LOCKED" : noU ? "NO FREE U" : fmtMoney(c.price)}</button>
+        </div>
+      </div>`;
+    }).join("");
+    return `<div class="rack-section modular-builder">
+      <div class="section-title"><span>RACK BUILDER · ${d.u}U</span><span>${spec.u}U USED · ${spec.freeU}U FREE</span></div>
+      <div class="u-map" title="${spec.u}U installed">${units.map((hex) => `<i style="${hex ? `background:${hex};box-shadow:0 0 5px ${hex}55` : ""}"></i>`).join("")}</div>
+      <div class="loadout-stats">
+        <span>NODES <b>${spec.nodes}</b></span>
+        <span>INTERNAL PORTS <b class="${spec.portsUsed > spec.ports ? "red" : ""}">${spec.portsUsed}/${spec.ports}</b></span>
+        <span>PSU <b class="${spec.powerRatio < 0.999 ? "amber" : ""}">${fmtKW(spec.powerCap)}</b></span>
+      </div>
+      <div class="builder-alert ${spec.powerRatio < 0.999 ? "bad" : "ok"}">
+        ${icon(spec.powerRatio < 0.999 ? "warning" : "check")} PSU budget ${fmtKW(spec.powerCap)} · draw ${fmtKW(spec.power)} · ${spec.powerRatio < 0.999 ? "rack throttles" : "headroom available"}
+      </div>
+      <div class="builder-alert ${spec.portsUsed > spec.ports ? "bad" : "ok"}">
+        ${icon(spec.portsUsed > spec.ports ? "warning" : "check")} ${spec.portsUsed} compute nodes on ${spec.ports} internal ports · ${spec.portsUsed > spec.ports ? "add a fabric card" : "all linked"}
+      </div>
+      <div class="component-grid">${cards}</div>
+      <div class="mini-note">Every part changes the rack. PSUs set internal power, fabric cards add ports and output (bonus caps at +15%), fan trays cut heat. GPU nodes unlock at level 7.</div>
+    </div>`;
   }
 
   /* ── modals ───────────────────────────────────────────────── */
@@ -1103,10 +1197,7 @@ export class UI {
     d.modalSub.textContent = "Six halls, one company. Pick where the next rack goes.";
     d.modalMeta.innerHTML = `<span class="tier-chip">${sim.unlockedSites.length} / ${SITES.length} SITES</span>`;
     const current = sim.site;
-    const refund = sim.items.reduce((a, item) => {
-      const it = ITEMS[item.type];
-      return a + Math.round((it.price + sim.bladeCost(item) * (item.blades || 0)) * 0.55);
-    }, 0);
+    const refund = sim.items.reduce((a, item) => a + sim.sellValue(item), 0);
     const cards = SITES.map((site) => {
       const here = site.id === sim.siteId;
       const owned = sim.siteUnlocked(site.id);

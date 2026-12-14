@@ -55,6 +55,240 @@ function tex(c, rx = 1, ry = 1) {
   return t;
 }
 
+/* Grayscale copy of a surface texture. Used as a bump map so seams, joints
+   and grime catch the light instead of looking painted on. */
+function bumpTexture(src, rx, ry) {
+  // Half resolution is enough for a bump map and keeps the texture budget low.
+  const bw = Math.max(64, Math.round(src.width / 2));
+  const bh = Math.max(64, Math.round(src.height / 2));
+  const c = canvas(bw, bh);
+  const x = c.getContext("2d");
+  x.filter = "grayscale(1) contrast(1.35) brightness(1.08)";
+  x.drawImage(src, 0, 0, bw, bh);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.anisotropy = 4;
+  return t;
+}
+
+function floorBump(kind, rx, ry) {
+  const key = `fbump:${kind}:${rx}:${ry}`;
+  if (TEX.has(key)) return TEX.get(key);
+  const t = bumpTexture(floorTexture(kind, rx, ry).image, rx, ry);
+  TEX.set(key, t);
+  return t;
+}
+
+function wallBump(kind, rx, ry) {
+  const key = `wbump:${kind}:${rx}:${ry}`;
+  if (TEX.has(key)) return TEX.get(key);
+  const t = bumpTexture(wallTexture(kind, rx, ry).image, rx, ry);
+  TEX.set(key, t);
+  return t;
+}
+
+function ceilingTexture(kind, rx, ry) {
+  const key = `ceil:${kind}:${rx}:${ry}`;
+  if (TEX.has(key)) return TEX.get(key);
+  const c = canvas(1024, 1024);
+  const x = c.getContext("2d");
+
+  if (kind === "tile") {
+    x.fillStyle = "#c2c7c9";
+    x.fillRect(0, 0, 1024, 1024);
+    const step = 1024 / 10;
+    for (let ix = 0; ix < 10; ix++) {
+      for (let iy = 0; iy < 10; iy++) {
+        const v = Math.random() * 14 - 7;
+        x.fillStyle = `rgb(${196 + v},${201 + v},${203 + v})`;
+        x.fillRect(ix * step + 3, iy * step + 3, step - 6, step - 6);
+        x.fillStyle = "rgba(255,255,255,.28)";
+        x.fillRect(ix * step + 6, iy * step + 6, step - 12, 4);
+        if ((ix * 5 + iy * 7) % 23 === 0) {
+          const g = x.createRadialGradient(ix * step + step / 2, iy * step + step / 2, 2, ix * step + step / 2, iy * step + step / 2, step * 0.5);
+          g.addColorStop(0, "rgba(80,86,88,.18)");
+          g.addColorStop(1, "rgba(80,86,88,0)");
+          x.fillStyle = g;
+          x.fillRect(ix * step, iy * step, step, step);
+        }
+      }
+    }
+    x.strokeStyle = "rgba(58,64,68,.55)"; x.lineWidth = 5;
+    for (let i = 0; i <= 10; i++) {
+      x.beginPath(); x.moveTo(i * step, 0); x.lineTo(i * step, 1024); x.stroke();
+      x.beginPath(); x.moveTo(0, i * step); x.lineTo(1024, i * step); x.stroke();
+    }
+    x.strokeStyle = "rgba(255,255,255,.18)"; x.lineWidth = 1.5;
+    for (let i = 0; i <= 10; i++) {
+      x.beginPath(); x.moveTo(i * step + 3, 0); x.lineTo(i * step + 3, 1024); x.stroke();
+      x.beginPath(); x.moveTo(0, i * step + 3); x.lineTo(1024, i * step + 3); x.stroke();
+    }
+  } else if (kind === "deck") {
+    x.fillStyle = "#30363c";
+    x.fillRect(0, 0, 1024, 1024);
+    for (let py = 0; py < 1024; py += 32) {
+      const g = x.createLinearGradient(0, py, 0, py + 32);
+      g.addColorStop(0, "#4a5259");
+      g.addColorStop(0.4, "#3a4248");
+      g.addColorStop(0.75, "#252b30");
+      g.addColorStop(1, "#1c2126");
+      x.fillStyle = g;
+      x.fillRect(0, py, 1024, 32);
+      x.fillStyle = "rgba(255,255,255,.09)";
+      x.fillRect(0, py + 2, 1024, 2);
+      x.fillStyle = "rgba(0,0,0,.35)";
+      x.fillRect(0, py + 30, 1024, 2);
+    }
+    for (let px = 0; px <= 1024; px += 256) {
+      x.fillStyle = "rgba(0,0,0,.4)";
+      x.fillRect(px - 2, 0, 5, 1024);
+      x.fillStyle = "rgba(255,255,255,.1)";
+      x.fillRect(px + 3, 0, 1, 1024);
+    }
+    for (let i = 0; i < 14; i++) {
+      const px = Math.random() * 1024;
+      const g = x.createLinearGradient(0, 0, 0, 1024);
+      g.addColorStop(0, "rgba(80,58,38,.18)");
+      g.addColorStop(0.7, "rgba(80,58,38,.03)");
+      g.addColorStop(1, "rgba(80,58,38,0)");
+      x.fillStyle = g;
+      x.fillRect(px, 0, Math.random() * 26 + 4, 1024);
+    }
+    for (let i = 0; i < 40; i++) {
+      x.fillStyle = "rgba(0,0,0,.22)";
+      x.beginPath(); x.arc(Math.random() * 1024, Math.random() * 1024, 1.6, 0, Math.PI * 2); x.fill();
+    }
+  } else if (kind === "tech") {
+    x.fillStyle = "#211f29";
+    x.fillRect(0, 0, 1024, 1024);
+    for (let py = 0; py < 1024; py += 20) {
+      for (let px = 0; px < 1024; px += 20) {
+        x.fillStyle = "rgba(0,0,0,.6)";
+        x.beginPath(); x.arc(px + 10, py + 10, 3, 0, Math.PI * 2); x.fill();
+        x.fillStyle = "rgba(130,120,160,.09)";
+        x.beginPath(); x.arc(px + 9, py + 9, 1.4, 0, Math.PI * 2); x.fill();
+      }
+    }
+    for (let px = 0; px <= 1024; px += 256) {
+      x.fillStyle = "rgba(0,0,0,.55)";
+      x.fillRect(px - 2, 0, 5, 1024);
+    }
+    for (let i = 0; i < 9; i++) {
+      const g = x.createLinearGradient(0, 0, 0, 1024);
+      g.addColorStop(0, "rgba(255,63,174,.09)");
+      g.addColorStop(1, "rgba(255,63,174,0)");
+      x.fillStyle = g;
+      x.fillRect(Math.random() * 1024, 0, 70 + Math.random() * 120, 1024);
+    }
+  } else {
+    // concrete soffit with formwork seams and tie holes
+    x.fillStyle = "#6e7274";
+    x.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 5200; i++) {
+      const g = 90 + Math.random() * 80;
+      x.fillStyle = `rgba(${g},${g},${g - 2},${Math.random() * 0.14})`;
+      x.beginPath(); x.arc(Math.random() * 1024, Math.random() * 1024, Math.random() * 2.4 + 0.4, 0, Math.PI * 2); x.fill();
+    }
+    for (let i = 0; i < 22; i++) {
+      const px = Math.random() * 1024, py = Math.random() * 1024, r = 40 + Math.random() * 170;
+      const g = x.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, "rgba(0,0,0,.1)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      x.fillStyle = g;
+      x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
+    }
+    x.strokeStyle = "rgba(40,42,43,.5)"; x.lineWidth = 3;
+    for (let i = 0; i <= 4; i++) {
+      x.beginPath(); x.moveTo(i * 256, 0); x.lineTo(i * 256, 1024); x.stroke();
+      x.beginPath(); x.moveTo(0, i * 256); x.lineTo(1024, i * 256); x.stroke();
+    }
+    x.fillStyle = "rgba(35,37,38,.55)";
+    for (let px = 64; px < 1024; px += 128) {
+      for (let py = 64; py < 1024; py += 128) {
+        x.beginPath(); x.arc(px, py, 4, 0, Math.PI * 2); x.fill();
+      }
+    }
+  }
+  const t = tex(c, rx, ry);
+  TEX.set(key, t);
+  return t;
+}
+
+function ceilingBump(kind, rx, ry) {
+  const key = `cbump:${kind}:${rx}:${ry}`;
+  if (TEX.has(key)) return TEX.get(key);
+  const t = bumpTexture(ceilingTexture(kind, rx, ry).image, rx, ry);
+  TEX.set(key, t);
+  return t;
+}
+
+/* Soft shadow gradients for wall bases, ceiling corners and floor contact. */
+function aoTexture() {
+  if (TEX.has("aoStripe")) return TEX.get("aoStripe");
+  const c = canvas(64, 256);
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, "rgba(0,0,0,.6)");
+  g.addColorStop(0.22, "rgba(0,0,0,.34)");
+  g.addColorStop(0.62, "rgba(0,0,0,.1)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  TEX.set("aoStripe", t);
+  return t;
+}
+
+function baseGrimeTexture() {
+  if (TEX.has("baseGrime")) return TEX.get("baseGrime");
+  const c = canvas(64, 256);
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, "rgba(0,0,0,0)");
+  g.addColorStop(0.35, "rgba(0,0,0,.12)");
+  g.addColorStop(0.78, "rgba(0,0,0,.34)");
+  g.addColorStop(1, "rgba(0,0,0,.5)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  TEX.set("baseGrime", t);
+  return t;
+}
+
+function shadowTexture() {
+  if (TEX.has("contact")) return TEX.get("contact");
+  const c = canvas(256, 256);
+  const x = c.getContext("2d");
+  const g = x.createRadialGradient(128, 128, 6, 128, 128, 126);
+  g.addColorStop(0, "rgba(0,0,0,.62)");
+  g.addColorStop(0.45, "rgba(0,0,0,.3)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = g;
+  x.beginPath(); x.ellipse(128, 128, 126, 126, 0, 0, Math.PI * 2); x.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  TEX.set("contact", t);
+  return t;
+}
+
+function contactShadow(root, x, z, w, d, opacity = 0.4) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: shadowTexture(), transparent: true, opacity, depthWrite: false,
+  });
+  const m = plane(w, d, mat, x, 0.011, z, root, -Math.PI / 2);
+  m.renderOrder = 1;
+  return m;
+}
+
+function hemi(root, sky, ground, intensity) {
+  const l = new THREE.HemisphereLight(sky, ground, intensity);
+  root.add(l);
+  return l;
+}
+
 function floorTexture(kind, rx, ry) {
   const key = `floor:${kind}:${rx}:${ry}`;
   if (TEX.has(key)) return TEX.get(key);
@@ -249,21 +483,43 @@ function wallTexture(kind, rx = 4, ry = 1.4) {
       x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
     }
   } else if (kind === "acoustic") {
-    x.fillStyle = "#d9dcdd";
+    x.fillStyle = "#cfd4d6";
     x.fillRect(0, 0, 1024, 512);
-    for (let i = 0; i < 16000; i++) {
-      x.fillStyle = `rgba(${Math.random() < 0.5 ? 255 : 40},${Math.random() < 0.5 ? 255 : 45},${Math.random() < 0.5 ? 255 : 50},${Math.random() * 0.035})`;
-      x.fillRect(Math.random() * 1024, Math.random() * 512, 2, 1);
+    // woven fabric: short fibres in both directions
+    for (let i = 0; i < 26000; i++) {
+      const light = Math.random() < 0.5;
+      x.fillStyle = light
+        ? `rgba(255,255,255,${Math.random() * 0.05})`
+        : `rgba(40,45,48,${Math.random() * 0.05})`;
+      x.fillRect(Math.random() * 1024, Math.random() * 512, Math.random() < 0.5 ? 2 : 1, Math.random() < 0.5 ? 2 : 1);
     }
+    // large panel seams, 600 mm apart
     for (let i = 0; i <= 4; i++) {
-      x.strokeStyle = "rgba(90,100,108,.24)"; x.lineWidth = 3;
-      x.beginPath(); x.moveTo(i * 256, 0); x.lineTo(i * 256, 512); x.stroke();
-      x.strokeStyle = "rgba(255,255,255,.5)"; x.lineWidth = 1;
-      x.beginPath(); x.moveTo(i * 256 + 3, 0); x.lineTo(i * 256 + 3, 512); x.stroke();
+      x.fillStyle = "rgba(64,72,78,.5)";
+      x.fillRect(i * 256 - 2, 0, 4, 512);
+      x.fillStyle = "rgba(255,255,255,.65)";
+      x.fillRect(i * 256 + 2, 0, 2, 512);
     }
-    x.strokeStyle = "rgba(90,100,108,.18)"; x.lineWidth = 2;
-    for (let i = 0; i <= 2; i++) {
-      x.beginPath(); x.moveTo(0, i * 256); x.lineTo(1024, i * 256); x.stroke();
+    x.fillStyle = "rgba(64,72,78,.42)";
+    x.fillRect(0, 254, 1024, 4);
+    x.fillStyle = "rgba(255,255,255,.5)";
+    x.fillRect(0, 258, 1024, 2);
+    // subtle stains and streaks so the panels are not flat white
+    for (let i = 0; i < 26; i++) {
+      const px = Math.random() * 1024, py = Math.random() * 512, r = 20 + Math.random() * 90;
+      const g = x.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, "rgba(95,102,106,.09)");
+      g.addColorStop(1, "rgba(95,102,106,0)");
+      x.fillStyle = g;
+      x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill();
+    }
+    for (let i = 0; i < 18; i++) {
+      const px = Math.random() * 1024;
+      const g = x.createLinearGradient(0, 0, 0, 300);
+      g.addColorStop(0, "rgba(70,76,80,.1)");
+      g.addColorStop(1, "rgba(70,76,80,0)");
+      x.fillStyle = g;
+      x.fillRect(px, 0, Math.random() * 14 + 2, 300);
     }
   } else if (kind === "ribbed") {
     x.fillStyle = "#b9bec2";
@@ -288,7 +544,7 @@ function wallTexture(kind, rx = 4, ry = 1.4) {
     x.fillStyle = "rgba(255,255,255,.05)";
     x.fillRect(0, 0, 1024, 8);
   } else if (kind === "tech") {
-    x.fillStyle = "#1a1a20";
+    x.fillStyle = "#2a2733";
     x.fillRect(0, 0, 1024, 512);
     for (let py = 12; py < 512; py += 24) {
       for (let px = 12; px < 1024; px += 24) {
@@ -862,36 +1118,117 @@ function floorMark(ctx, text, sub, x, z, w, color = "#d8a22b", ry = 0, opacity =
 
 function shell(ctx, opts = {}) {
   const { w: W, d: D, h: H } = ctx.site.map;
+  const fRep = opts.floorRepeat ?? [W / 6, D / 6];
+  const floorKind = opts.floor ?? "epoxy";
   const floorMat = new THREE.MeshStandardMaterial({
-    map: floorTexture(opts.floor ?? "epoxy", W / 6, D / 6),
+    map: floorTexture(floorKind, fRep[0], fRep[1]),
+    bumpMap: floorBump(floorKind, fRep[0], fRep[1]),
+    bumpScale: opts.floorBump ?? 0.018,
     color: opts.floorTint ?? 0xffffff,
     metalness: opts.metalness ?? 0.1,
     roughness: opts.roughness ?? 0.58,
+    envMapIntensity: opts.floorEnv ?? 0.5,
   });
   const floor = plane(W, D, floorMat, 0, 0, 0, ctx.root, -Math.PI / 2);
   floor.receiveShadow = true;
 
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: wallTexture(opts.wall ?? "metal", opts.wallRepeat?.[0] ?? 4, opts.wallRepeat?.[1] ?? 1.4),
+  // Backing boxes seal the hall. The visible inner faces are separate planes
+  // with a texture repeat in metres, so blocks, panels and ribs keep a real
+  // size on every wall length.
+  const backMat = new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.95, metalness: 0 });
+  box(W + 0.08, H, 0.4, backMat, 0, H / 2, -D / 2, ctx.root, false, true);
+  box(W + 0.08, H, 0.4, backMat, 0, H / 2, D / 2, ctx.root, false, true);
+  box(0.4, H, D + 0.08, backMat, -W / 2, H / 2, 0, ctx.root, false, true);
+  box(0.4, H, D + 0.08, backMat, W / 2, H / 2, 0, ctx.root, false, true);
+
+  const wallKind = opts.wall ?? "metal";
+  const modW = opts.wallModule?.[0] ?? 2.4;
+  const modH = opts.wallModule?.[1] ?? 1.2;
+  const face = (len) => new THREE.MeshStandardMaterial({
+    map: wallTexture(wallKind, len / modW, H / modH),
+    bumpMap: wallBump(wallKind, len / modW, H / modH),
+    bumpScale: opts.wallBump ?? 0.024,
     color: opts.wallTint ?? 0xffffff,
     metalness: opts.wallMetal ?? 0.12,
     roughness: opts.wallRough ?? 0.75,
+    envMapIntensity: opts.wallEnv ?? 0.4,
   });
-  box(W, H, 0.4, wallMat, 0, H / 2, -D / 2, ctx.root, false, true);
-  box(W, H, 0.4, wallMat, 0, H / 2, D / 2, ctx.root, false, true);
-  box(0.4, H, D, wallMat, -W / 2, H / 2, 0, ctx.root, false, true);
-  box(0.4, H, D, wallMat, W / 2, H / 2, 0, ctx.root, false, true);
+  const longMat = face(W);
+  const sideMat = face(D);
+  const walls = [
+    plane(W, H, longMat, 0, H / 2, -D / 2 + 0.205, ctx.root),
+    plane(W, H, longMat, 0, H / 2, D / 2 - 0.205, ctx.root, 0, Math.PI),
+    plane(D, H, sideMat, -W / 2 + 0.205, H / 2, 0, ctx.root, 0, Math.PI / 2),
+    plane(D, H, sideMat, W / 2 - 0.205, H / 2, 0, ctx.root, 0, -Math.PI / 2),
+  ];
+  for (const w of walls) w.receiveShadow = true;
 
+  const ceilKind = opts.ceilingKind ?? "concrete";
+  const cRep = opts.ceilingRepeat ?? [W / 6, D / 6];
   const ceiling = plane(W, D, new THREE.MeshStandardMaterial({
-    color: opts.ceiling ?? 0x0a0e12, roughness: 0.9, metalness: 0.12,
+    map: ceilingTexture(ceilKind, cRep[0], cRep[1]),
+    bumpMap: ceilingBump(ceilKind, cRep[0], cRep[1]),
+    bumpScale: opts.ceilingBump ?? 0.014,
+    color: opts.ceiling ?? 0xffffff, roughness: 0.88, metalness: 0.1,
+    envMapIntensity: 0.3,
   }), 0, H, 0, ctx.root, Math.PI / 2);
   ceiling.receiveShadow = true;
+
+  // Baseboard, floor/ceiling contact shading and soft shadow gradients ground
+  // the room instead of leaving flat walls on a flat floor.
+  const baseMat = new THREE.MeshStandardMaterial({
+    color: opts.baseColor ?? 0x14181d, roughness: 0.82, metalness: 0.08,
+  });
+  box(W, 0.12, 0.05, baseMat, 0, 0.06, -D / 2 + 0.23, ctx.root, false, true);
+  box(W, 0.12, 0.05, baseMat, 0, 0.06, D / 2 - 0.23, ctx.root, false, true);
+  box(0.05, 0.12, D, baseMat, -W / 2 + 0.23, 0.06, 0, ctx.root, false, true);
+  box(0.05, 0.12, D, baseMat, W / 2 - 0.23, 0.06, 0, ctx.root, false, true);
+
+  const cornerMat = new THREE.MeshStandardMaterial({
+    color: opts.cornerColor ?? 0x20262b, roughness: 0.55, metalness: 0.35,
+  });
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      box(0.18, H, 0.18, cornerMat, sx * (W / 2 - 0.25), H / 2, sz * (D / 2 - 0.25), ctx.root, false, true);
+    }
+  }
+
+  const aoMat = new THREE.MeshBasicMaterial({
+    map: aoTexture(), transparent: true, opacity: opts.ao ?? 0.66, depthWrite: false,
+  });
+  const floorAO = (w, d, x, z, ry) => {
+    const m = plane(w, d, aoMat, x, 0.019, z, ctx.root, -Math.PI / 2, ry);
+    m.renderOrder = 1;
+  };
+  floorAO(W, 1.30, 0, -D / 2 + 0.66, 0);
+  floorAO(W, 1.30, 0, D / 2 - 0.66, Math.PI);
+  floorAO(D, 1.30, -W / 2 + 0.66, 0, Math.PI / 2);
+  floorAO(D, 1.30, W / 2 - 0.66, 0, -Math.PI / 2);
+  plane(W, 0.58, aoMat, 0, H - 0.29, -D / 2 + 0.215, ctx.root, 0, 0);
+  plane(W, 0.58, aoMat, 0, H - 0.29, D / 2 - 0.215, ctx.root, 0, Math.PI);
+  plane(D, 0.58, aoMat, -W / 2 + 0.215, H - 0.29, 0, ctx.root, 0, Math.PI / 2);
+  plane(D, 0.58, aoMat, W / 2 - 0.215, H - 0.29, 0, ctx.root, 0, -Math.PI / 2);
+
+  const grime = opts.baseGrime ?? 0;
+  if (grime > 0) {
+    const grimeMat = new THREE.MeshBasicMaterial({
+      map: baseGrimeTexture(), transparent: true, opacity: grime, depthWrite: false,
+    });
+    plane(W, 1.15, grimeMat, 0, 0.58, -D / 2 + 0.212, ctx.root);
+    plane(W, 1.15, grimeMat, 0, 0.58, D / 2 - 0.212, ctx.root, 0, Math.PI);
+    plane(D, 1.15, grimeMat, -W / 2 + 0.212, 0.58, 0, ctx.root, 0, Math.PI / 2);
+    plane(D, 1.15, grimeMat, W / 2 - 0.212, 0.58, 0, ctx.root, 0, -Math.PI / 2);
+  }
 }
 
 /* ── map: industrial hall ──────────────────────────────────── */
 function buildIndustrial(ctx) {
   const { root, addCollider } = ctx;
-  shell(ctx, { floor: "epoxy", wall: "metal", ceiling: 0x0a0e12, wallRepeat: [4, 1.4] });
+  shell(ctx, {
+    floor: "epoxy", wall: "metal", ceiling: 0xa2a8ae, ceilingKind: "deck", ceilingRepeat: [9, 7], ceilingBump: 0.024,
+    wallTint: 0xe2e6e8, wallModule: [4.5, 3.2], floorRepeat: [6, 4.67], floorBump: 0.02, wallBump: 0.03,
+    wallEnv: 0.65, baseColor: 0x181c20, baseGrime: 0.3,
+  });
   const { w: W, d: D, h: H } = ctx.site.map;
   const stripeMat = new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.6, metalness: 0.1 });
 
@@ -1056,8 +1393,11 @@ function buildIndustrial(ctx) {
   point(root, 0x4f8fc4, 10, 18, -14, 3.2, 6);
   point(root, 0x4f8fc4, 6, 16, 14, 3.5, -6);
 
-  keyLight(root, { color: 0xffdcae, intensity: 1.22, x: 10, y: 16, z: 8, extent: 20 });
-  keyLight(root, { color: 0xa8c8f0, intensity: 0.72, x: -22, y: 12, z: 6, extent: 22, far: 60 });
+  hemi(root, 0x9ab8d6, 0x2a3038, 0.52);
+  point(root, 0xffd9b0, 4, 10, -W / 2 + 1.3, 2.4, -6);
+  point(root, 0xa8c8f0, 4, 10, -W / 2 + 1.3, 2.4, 6);
+  keyLight(root, { color: 0xffdcae, intensity: 1.02, x: 10, y: 16, z: 8, extent: 20 });
+  keyLight(root, { color: 0xa8c8f0, intensity: 0.6, x: -22, y: 12, z: 6, extent: 22, far: 60 });
 
   // props
   crate(root, -14.6, 11.2, 1.1, 0.1);
@@ -1147,6 +1487,12 @@ function buildIndustrial(ctx) {
   moonSpr.scale.set(3.4, 3.4, 1);
   root.add(moonSpr);
 
+  contactShadow(root, -14.7, 11.7, 6.4, 4.4, 0.42);
+  contactShadow(root, 5.6, 11.3, 2.6, 1.4, 0.36);
+  contactShadow(root, 11.4, 11.7, 4.0, 1.7, 0.34);
+  contactShadow(root, -16.6, 8.4, 1.5, 1.5, 0.34);
+  contactShadow(root, 17.5, 1.8, 1.2, 8.0, 0.34);
+  contactShadow(root, -16.4, -12.2, 3.0, 2.2, 0.3);
   ctx.accent = "#4fd8ef";
 }
 
@@ -1154,18 +1500,19 @@ function buildIndustrial(ctx) {
 function buildGarage(ctx) {
   const { root, addCollider } = ctx;
   shell(ctx, {
-    floor: "concrete", wall: "block", ceiling: 0x181614,
-    wallTint: 0xd6cfbc, wallRepeat: [2.4, 1.2], floorTint: 0x8d8d8a, roughness: 0.8, metalness: 0.04,
-    wallRough: 0.9, wallMetal: 0.04,
+    floor: "concrete", wall: "block", ceiling: 0x9c8a74, ceilingKind: "deck", ceilingRepeat: [5.5, 4], ceilingBump: 0.03,
+    wallTint: 0xd6cfbc, wallModule: [2.4, 1.2], floorTint: 0x9a9a96, roughness: 0.8, metalness: 0.04,
+    wallRough: 0.9, wallMetal: 0.04,     floorRepeat: [4.4, 3.2], floorBump: 0.04, wallBump: 0.05,
+    baseColor: 0x2a2922, baseGrime: 0.34,
   });
   const { w: W, d: D, h: H } = ctx.site.map;
 
   // painted lower wall band
   const band = std(0x3f4d43, 0.1, 0.85);
-  plane(W - 0.5, 1.05, band, 0, 0.62, -D / 2 + 0.2, root);
-  plane(W - 0.5, 1.05, band, 0, 0.62, D / 2 - 0.2, root, 0, Math.PI);
-  plane(D - 0.5, 1.05, band, -W / 2 + 0.2, 0.62, 0, root, 0, Math.PI / 2);
-  plane(D - 0.5, 1.05, band, W / 2 - 0.2, 0.62, 0, root, 0, -Math.PI / 2);
+  plane(W - 0.5, 1.05, band, 0, 0.62, -D / 2 + 0.225, root);
+  plane(W - 0.5, 1.05, band, 0, 0.62, D / 2 - 0.225, root, 0, Math.PI);
+  plane(D - 0.5, 1.05, band, -W / 2 + 0.225, 0.62, 0, root, 0, Math.PI / 2);
+  plane(D - 0.5, 1.05, band, W / 2 - 0.225, 0.62, 0, root, 0, -Math.PI / 2);
 
   // oil-stained floor markings
   floorMark(ctx, "BAY 07", "GARAGE WORKSHOP", -5.6, 6.4, 4.4, "#d8a22b", 0, 0.4);
@@ -1315,15 +1662,22 @@ function buildGarage(ctx) {
   cyl(0.08, 0.08, 0.05, workBulb, 0.8, 2.2, -D / 2 + 0.6, root, 0, 0, 12).castShadow = false;
   point(root, 0xffd7a0, 9, 7, 0.8, 2.1, -D / 2 + 0.9);
 
+  contactShadow(root, 0, -7.3, 5.6, 1.5, 0.4);
+  contactShadow(root, 10.2, -2.6, 1.8, 4.0, 0.34);
+  contactShadow(root, -8.8, 5.9, 2.4, 2.2, 0.36);
+  contactShadow(root, 8.8, 5.7, 1.6, 1.6, 0.3);
+  contactShadow(root, -5.2, 5.9, 1.7, 1.4, 0.3);
+
   // fire extinguisher + wall cabinet
   cyl(0.11, 0.11, 0.5, M.red, W / 2 - 0.35, 1.2, -5.2, root);
   cyl(0.04, 0.04, 0.12, M.black, W / 2 - 0.35, 1.48, -5.2, root);
   box(0.16, 0.06, 0.02, M.emissiveRed, W / 2 - 0.35, 1.3, -5.02, root, false);
 
   // low warm fill + daylight through window
-  point(root, 0xffd2a0, 14, 14, 0, 2.6, 0);
-  point(root, 0x4f6a80, 8, 12, -8, 1.8, -3);
-  keyLight(root, { color: 0xffd7a8, intensity: 0.75, x: 6, y: 8, z: 7, extent: 12, far: 32 });
+  hemi(root, 0xd6c3a2, 0x3a2c1e, 0.44);
+  point(root, 0xffd2a0, 13, 14, 0, 2.6, 0);
+  point(root, 0x4f6a80, 7, 12, -8, 1.8, -3);
+  keyLight(root, { color: 0xffd7a8, intensity: 0.6, x: 6, y: 8, z: 7, extent: 12, far: 32 });
   ctx.accent = "#e8b45a";
 }
 
@@ -1331,27 +1685,28 @@ function buildGarage(ctx) {
 function buildServerRoom(ctx) {
   const { root, addCollider } = ctx;
   shell(ctx, {
-    floor: "tile", wall: "acoustic", ceiling: 0x6e777d,
-    wallTint: 0xe8ebec, wallRepeat: [4, 1.2], floorTint: 0xf2f4f4, roughness: 0.42, metalness: 0.14,
-    wallRough: 0.78, wallMetal: 0.04,
+    floor: "tile", wall: "acoustic", ceiling: 0xf3f5f5, ceilingKind: "tile", ceilingRepeat: [4.33, 3], ceilingBump: 0.012,
+    wallTint: 0xd9dee0, wallModule: [2.4, 1.2], floorTint: 0xf2f4f4, roughness: 0.38, metalness: 0.14,
+    wallRough: 0.78, wallMetal: 0.04, floorRepeat: [4.33, 3], floorBump: 0.008, wallBump: 0.012,
+    floorEnv: 0.6, baseColor: 0x3c464d,
   });
   const { w: W, d: D, h: H } = ctx.site.map;
 
   // dark base skirting + muted lower wall band
   const skirt = std(0x3c464d, 0.35, 0.55);
-  const band = std(0xaab6bd, 0.2, 0.7);
+  const band = std(0x7f8e96, 0.2, 0.7);
   for (const [w, x, z, ry] of [
-    [W - 0.5, 0, -D / 2 + 0.2, 0], [W - 0.5, 0, D / 2 - 0.2, Math.PI],
-    [D - 0.5, -W / 2 + 0.2, 0, Math.PI / 2], [D - 0.5, W / 2 - 0.2, 0, -Math.PI / 2],
+    [W - 0.5, 0, -D / 2 + 0.225, 0], [W - 0.5, 0, D / 2 - 0.225, Math.PI],
+    [D - 0.5, -W / 2 + 0.225, 0, Math.PI / 2], [D - 0.5, W / 2 - 0.225, 0, -Math.PI / 2],
   ]) {
     plane(w, 0.12, skirt, x, 0.06, z, root, 0, ry);
     plane(w, 0.74, band, x, 0.52, z, root, 0, ry);
   }
   const lineMat = new THREE.MeshBasicMaterial({ color: 0x59c8ff, transparent: true, opacity: 0.55 });
-  plane(W - 1.2, 0.05, lineMat, 0, 0.94, -D / 2 + 0.21, root);
-  plane(W - 1.2, 0.05, lineMat, 0, 0.94, D / 2 - 0.21, root, 0, Math.PI);
-  plane(D - 1.2, 0.05, lineMat, -W / 2 + 0.21, 0.94, 0, root, 0, Math.PI / 2);
-  plane(D - 1.2, 0.05, lineMat, W / 2 - 0.21, 0.94, 0, root, 0, -Math.PI / 2);
+  plane(W - 1.2, 0.05, lineMat, 0, 0.94, -D / 2 + 0.228, root);
+  plane(W - 1.2, 0.05, lineMat, 0, 0.94, D / 2 - 0.228, root, 0, Math.PI);
+  plane(D - 1.2, 0.05, lineMat, -W / 2 + 0.228, 0.94, 0, root, 0, Math.PI / 2);
+  plane(D - 1.2, 0.05, lineMat, W / 2 - 0.228, 0.94, 0, root, 0, -Math.PI / 2);
 
   // suspended ceiling with recessed LED panels
   const ceilY = H - 0.06;
@@ -1463,10 +1818,16 @@ function buildServerRoom(ctx) {
   cyl(0.09, 0.09, W - 2, M.steel, 0, H - 0.35, -D / 2 + 0.55, root, 0, Math.PI / 2, 12).castShadow = false;
   cyl(0.07, 0.07, W - 2, std(0x2b6f86, 0.6, 0.4), 0, H - 0.5, -D / 2 + 0.9, root, 0, Math.PI / 2, 12).castShadow = false;
 
-  point(root, 0xeaf4ff, 10, 22, 0, 2.8, 0);
-  point(root, 0xeaf4ff, 6, 16, -8, 2.7, 5);
-  point(root, 0xbfe0ff, 5, 16, 9, 2.7, -5);
-  keyLight(root, { color: 0xf2f8ff, intensity: 0.32, x: 5, y: 9, z: 6, extent: 16, far: 30 });
+  contactShadow(root, -5.2, -8.35, 3.2, 1.6, 0.4);
+  contactShadow(root, 3.6, -8.35, 3.2, 1.6, 0.4);
+  contactShadow(root, -12.3, -1.5, 1.9, 4.4, 0.36);
+  contactShadow(root, 5.6, -8.4, 3.0, 1.2, 0.32);
+
+  hemi(root, 0xe6f2ff, 0x6b767c, 0.5);
+  point(root, 0xeaf4ff, 7, 22, 0, 2.8, 0);
+  point(root, 0xeaf4ff, 4, 16, -8, 2.7, 5);
+  point(root, 0xbfe0ff, 3.5, 16, 9, 2.7, -5);
+  keyLight(root, { color: 0xf2f8ff, intensity: 0.16, x: 5, y: 9, z: 6, extent: 16, far: 30 });
   ctx.accent = "#59c8ff";
 }
 
@@ -1474,9 +1835,10 @@ function buildServerRoom(ctx) {
 function buildColo(ctx) {
   const { root, addCollider } = ctx;
   shell(ctx, {
-    floor: "polished", wall: "ribbed", ceiling: 0x1b1f23,
-    wallTint: 0xd6dade, wallRepeat: [8, 1.4], floorTint: 0xb9b9b2, roughness: 0.4, metalness: 0.16,
-    wallRough: 0.55, wallMetal: 0.35,
+    floor: "polished", wall: "ribbed", ceiling: 0xd2d8dd, ceilingKind: "deck", ceilingRepeat: [11.5, 8], ceilingBump: 0.024,
+    wallTint: 0xd6dade, wallModule: [6.4, 4.8], floorTint: 0xbcbcb4, roughness: 0.38, metalness: 0.16,
+    wallRough: 0.55, wallMetal: 0.35, floorRepeat: [4.6, 3.2], floorBump: 0.012, wallBump: 0.04,
+    floorEnv: 0.75, baseColor: 0x2a3036, baseGrime: 0.22,
   });
   const { w: W, d: D, h: H } = ctx.site.map;
 
@@ -1663,9 +2025,16 @@ function buildColo(ctx) {
   // fire lane stripe down the west aisle
   plane(0.3, D - 8, stripeMat, -W / 2 + 1.2, 0.012, 0, root, -Math.PI / 2);
 
-  keyLight(root, { color: 0xeaf4ff, intensity: 0.9, x: 8, y: 18, z: 6, extent: 26, far: 60 });
-  keyLight(root, { color: 0xbcd6ec, intensity: 0.5, x: -20, y: 14, z: -8, extent: 26, far: 60 });
-  point(root, 0xdfefff, 14, 26, 0, 5.4, 0);
+  contactShadow(root, 0, -13.4, 42.0, 3.2, 0.38);
+  contactShadow(root, -21.8, 0, 2.6, 20.0, 0.34);
+  contactShadow(root, 21.8, 0, 2.6, 20.0, 0.34);
+  contactShadow(root, -6.2, 12.4, 2.4, 1.8, 0.36);
+  contactShadow(root, 14.4, 12.2, 3.2, 2.2, 0.34);
+
+  hemi(root, 0xdfeaff, 0x4c545c, 0.68);
+  keyLight(root, { color: 0xeaf4ff, intensity: 0.75, x: 8, y: 18, z: 6, extent: 26, far: 60 });
+  keyLight(root, { color: 0xbcd6ec, intensity: 0.4, x: -20, y: 14, z: -8, extent: 26, far: 60 });
+  point(root, 0xdfefff, 12, 26, 0, 5.4, 0);
   ctx.accent = "#5fb4ff";
 }
 
@@ -1673,9 +2042,10 @@ function buildColo(ctx) {
 function buildCampus(ctx) {
   const { root, addCollider } = ctx;
   shell(ctx, {
-    floor: "polished", wall: "acoustic", ceiling: 0x23262a,
-    wallTint: 0xe6e6e1, wallRepeat: [5, 1.2], floorTint: 0xd9d6cd, roughness: 0.36, metalness: 0.16,
-    wallRough: 0.8, wallMetal: 0.05,
+    floor: "polished", wall: "acoustic", ceiling: 0xd8dad6, ceilingKind: "concrete", ceilingRepeat: [5, 3.75], ceilingBump: 0.016,
+    wallTint: 0xd6d5cf, wallModule: [2.4, 1.2], floorTint: 0xd9d6cd, roughness: 0.34, metalness: 0.16,
+    wallRough: 0.8, wallMetal: 0.05, floorRepeat: [5, 3.75], floorBump: 0.012, wallBump: 0.012,
+    floorEnv: 0.55, baseColor: 0x33322d,
   });
   const { w: W, d: D, h: H } = ctx.site.map;
 
@@ -1841,9 +2211,18 @@ function buildCampus(ctx) {
     point(root, 0xffcf94, 10, 11, x, H - 2.8, z);
   }
 
-  keyLight(root, { color: 0xf4f7ff, intensity: 0.95, x: -12, y: 17, z: 8, extent: 24, far: 60 });
-  keyLight(root, { color: 0xcfe0f0, intensity: 0.4, x: 16, y: 12, z: -10, extent: 24, far: 60 });
-  point(root, 0xdcefff, 13, 26, 0, 5.4, 0);
+  contactShadow(root, -11.4, 13.0, 5.6, 2.4, 0.38);
+  contactShadow(root, -11.2, 10.6, 2.8, 1.8, 0.34);
+  contactShadow(root, 10.4, 13.2, 5.2, 2.0, 0.36);
+  contactShadow(root, 3.0, 8.6, 1.8, 1.8, 0.3);
+  contactShadow(root, 19.0, 1.9, 3.0, 4.0, 0.34);
+  contactShadow(root, 19.5, -4.5, 1.4, 8.4, 0.34);
+  contactShadow(root, -19.4, 3.0, 1.6, 1.6, 0.3);
+
+  hemi(root, 0xf2f8ff, 0x5a5040, 0.55);
+  keyLight(root, { color: 0xf4f7ff, intensity: 0.62, x: -12, y: 17, z: 8, extent: 24, far: 60 });
+  keyLight(root, { color: 0xcfe0f0, intensity: 0.24, x: 16, y: 12, z: -10, extent: 24, far: 60 });
+  point(root, 0xdcefff, 7.5, 26, 0, 5.4, 0);
   ctx.accent = "#e8b96b";
 }
 
@@ -1851,9 +2230,10 @@ function buildCampus(ctx) {
 function buildHighDensity(ctx) {
   const { root, addCollider } = ctx;
   shell(ctx, {
-    floor: "dark", wall: "tech", ceiling: 0x0b0a10,
-    wallTint: 0x9a93a8, wallRepeat: [5, 1], floorTint: 0xa9a5b0, roughness: 0.62, metalness: 0.08,
-    wallRough: 0.6, wallMetal: 0.3,
+    floor: "dark", wall: "tech", ceiling: 0xb8b2c6, ceilingKind: "tech", ceilingRepeat: [11.7, 9.2], ceilingBump: 0.02,
+    wallTint: 0xb2abbf, wallModule: [2.4, 1.2], floorTint: 0xb3aeba, roughness: 0.58, metalness: 0.1,
+    wallRough: 0.6, wallMetal: 0.3, floorRepeat: [4.67, 3.67], floorBump: 0.016, wallBump: 0.03,
+    baseColor: 0x1c1a22, baseGrime: 0.18,
   });
   const { w: W, d: D, h: H } = ctx.site.map;
 
@@ -1896,8 +2276,8 @@ function buildHighDensity(ctx) {
         0, H - 0.71 + i * 0.03, z - 0.2 + i * 0.2, root, 0, Math.PI / 2, 8).castShadow = false;
     }
   }
-  const hemi = new THREE.HemisphereLight(0x9a89c8, 0x160d1c, 0.6);
-  root.add(hemi);
+  const hemiLight = new THREE.HemisphereLight(0xdce8ff, 0x5a4a6a, 1.1);
+  root.add(hemiLight);
 
   // magenta ceiling strip lights
   for (const x of [-8, 0, 8]) {
@@ -2013,8 +2393,20 @@ function buildHighDensity(ctx) {
     beacon.visible = Math.sin(t * 2.2) > -0.2;
   });
 
-  keyLight(root, { color: 0xb9c4ff, intensity: 1.0, x: 4, y: 9, z: 6, extent: 16, far: 34 });
-  point(root, 0x9fd8ff, 20, 16, 0, 2.4, 0);
+  contactShadow(root, -6.2, -10.15, 3.2, 1.7, 0.36);
+  contactShadow(root, 0, -10.15, 3.2, 1.7, 0.36);
+  contactShadow(root, 6.2, -10.15, 3.2, 1.7, 0.36);
+  contactShadow(root, 13.6, 1.4, 1.6, 7.4, 0.34);
+  contactShadow(root, -13.5, -3.4, 1.6, 3.2, 0.32);
+  contactShadow(root, -13.5, 2.6, 1.6, 3.2, 0.32);
+  contactShadow(root, -11.4, 8.4, 2.4, 1.5, 0.3);
+  contactShadow(root, 11.2, 7.4, 1.9, 1.2, 0.3);
+
+  keyLight(root, { color: 0xb9c4ff, intensity: 0.95, x: 4, y: 9, z: 6, extent: 16, far: 34 });
+  for (const [x, z] of [[-8, -6], [8, -6], [-8, 6], [8, 6]]) {
+    point(root, 0xb9a8e0, 7, 12, x, 2.1, z);
+  }
+  point(root, 0x9fd8ff, 14, 16, 0, 2.4, 0);
   ctx.accent = "#ff3fae";
 }
 

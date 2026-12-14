@@ -1,6 +1,14 @@
 Windows-Installer für HELIOS Data Center Tycoon.
 
-Neu in 1.3.0:
+Neu in 1.3.1:
+
+- Alle sechs Maps haben überarbeitete Oberflächen: Wandtexturen mit echtem Maßstab statt gestreckter Kacheln, Bump Maps für Fugen und Struktur, dunkle Wandfüße und Kontaktschatten unter Geräten.
+- Neue Decken pro Standort: Akustikplatten im Serverraum, Trapezblech in Industrie, Garage und Colo, Sichtbeton im Campus, perforierte Technikdecke im Aurora-Lab.
+- Ruhigeres Licht: Hemisphere-Fülllicht, weniger Überbelichtung in Serverraum und Campus, mehr Zeichnung im Aurora-Lab.
+- Mehr Detail an Wänden und Böden: Grime an Wandfüßen, Panel-Nähte, Stoffgewebe im Akustikpanel, klarere Fliesen- und Betonfugen.
+- Die Basisspielmechanik, Spielstände und der Kartenwechsel bleiben unverändert.
+
+Enthalten seit 1.3.0:
 
 - Jeder der sechs Standorte hat jetzt eine eigene 3D-Map. Größe, Wandmaterial, Decke, Licht, Boden und Einrichtung sind unterschiedlich.
 - Nexus Campus · Hall 01: weite Industriehalle mit Nachtfenstern, Rolltor und Besuchertisch.

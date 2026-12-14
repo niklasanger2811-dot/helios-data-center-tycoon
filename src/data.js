@@ -1,0 +1,353 @@
+import { fmtMoney, fmtKW } from "./util.js";
+
+export const COMPANY = {
+  name: "HELIOS",
+  ticker: "HELX",
+  hall: "HALL 01",
+  facility: "NEXUS CAMPUS",
+};
+
+export const START_CASH = 45000;
+
+export const CATEGORIES = [
+  { id: "compute", label: "Compute", short: "Racks", accent: "#f2b544", hint: "Turn power and cool air into compute." },
+  { id: "power", label: "Power", short: "Power", accent: "#e2b33c", hint: "Every watt in the hall starts here." },
+  { id: "cooling", label: "Cooling", short: "Cooling", accent: "#4fc3f7", hint: "Heat is the tax on compute. Remove it." },
+  { id: "network", label: "Network", short: "Network", accent: "#5b8cff", hint: "Ports and uplinks connect the hall to the world." },
+  { id: "facility", label: "Facility", short: "Facility", accent: "#a78bfa", hint: "Tools that keep the hall running itself." },
+];
+
+/**
+ * Every buildable in the hall.
+ * power        kW drawn from the grid
+ * heat         kW of heat dumped into the room
+ * cooling      "air" | "liquid" | null — what the rack needs
+ * cap          kW of power OR cooling the unit can supply
+ * ports        network ports
+ * range        metres of coverage
+ */
+export const ITEMS = {
+  /* ── COMPUTE ─────────────────────────────────────────────── */
+  starter: {
+    id: "starter", name: "Starter rack", cat: "compute", model: "starter", tier: 1,
+    price: 2000, level: 1, size: [1, 1], sub: "Rack · T1", accent: "#f2b544",
+    power: 0.65, heat: 0.65, cooling: "air", ports: 1,
+    tokens: 40, cash: 65, trainTokens: 110, trainCash: 16,
+    chip: "GTR 1066 · RXT 4069 · Ryzen 5 · 32 GB",
+    desc: "Tier 1 rack. GTR 1066, RXT 4069, Ryzen 5. 650 W, 32 GB. Needs power, air and network.",
+    upgrade: "standard",
+  },
+  standard: {
+    id: "standard", name: "Standard rack", cat: "compute", model: "standard", tier: 2,
+    price: 4500, level: 2, size: [1, 1], sub: "Rack · T2", accent: "#8bd450",
+    power: 1.2, heat: 1.14, cooling: "air", ports: 1,
+    tokens: 70, cash: 135, trainTokens: 190, trainCash: 34,
+    chip: "RXT 4096 · Ryzen 9 · 64 GB",
+    desc: "Tier 2 rack. RXT 4096, Ryzen 9. 1,200 W, 64 GB. 5% less heat, fewer outages.",
+    upgrade: "enterprise",
+  },
+  enterprise: {
+    id: "enterprise", name: "Enterprise rack", cat: "compute", model: "enterprise", tier: 3,
+    price: 12000, level: 3, size: [1, 1], sub: "Rack · T3", accent: "#5b8cff",
+    power: 2.0, heat: 1.8, cooling: "air", ports: 1,
+    tokens: 115, cash: 270, trainTokens: 300, trainCash: 70,
+    chip: "AX101 · Threadcutter · 128 GB",
+    desc: "Tier 3 rack. AX101, Threadcutter. 2,000 W, 128 GB. 10% less heat, 20% fewer outages.",
+    upgrade: "hpc",
+  },
+  hpc: {
+    id: "hpc", name: "HPC rack", cat: "compute", model: "hpc", tier: 4,
+    price: 30000, level: 5, size: [1, 1], sub: "Rack · T4 · Liquid", accent: "#39d0e8",
+    power: 3.5, heat: 2.98, cooling: "liquid", ports: 1,
+    tokens: 185, cash: 560, trainTokens: 480, trainCash: 145,
+    chip: "HX101 · ENYX · 128 GB",
+    desc: "Tier 4 liquid rack. HX101, ENYX. 3,500 W. Filtered water through a CDU plus a drain line. 15% less heat.",
+    upgrade: "aipod",
+  },
+  aipod: {
+    id: "aipod", name: "AI pod", cat: "compute", model: "aipod", tier: 5,
+    price: 75000, level: 7, size: [1, 1], sub: "Pod · T5 · Liquid", accent: "#c77dff",
+    power: 6.0, heat: 4.5, cooling: "liquid", ports: 1,
+    tokens: 310, cash: 1150, trainTokens: 800, trainCash: 300,
+    chip: "8× BX301 · 256 GB HBM",
+    desc: "Tier 5 liquid pod. Up to BX301. 6,000 W, 256 GB. Soft water through a CDU and drain line. 25% less heat.",
+    upgrade: "mainframe",
+  },
+  mainframe: {
+    id: "mainframe", name: "Mainframe T6", cat: "compute", model: "mainframe", tier: 6,
+    price: 250000, level: 10, size: [2, 1], sub: "Mainframe · T6", accent: "#f2b544",
+    power: 12, heat: 9.6, cooling: "liquid", ports: 2,
+    tokens: 680, cash: 2800, trainTokens: 1650, trainCash: 700,
+    chip: "8 blade bays · Workbench built",
+    requires: "workbench",
+    desc: "Tier 6 mainframe. Eight bays for workbench blades, counts as two racks. Requires a Server workbench. Power, network, CDU water and drain.",
+  },
+  storage: {
+    id: "storage", name: "Storage array", cat: "compute", model: "storage", tier: 0,
+    price: 15000, level: 4, size: [1, 1], sub: "Storage · 6 sleds", accent: "#8bd450",
+    power: 0.9, heat: 0.2, cooling: null, ports: 1, noCoolingNeed: true,
+    tokens: 0, cash: 0, trainTokens: 0, trainCash: 0, projectBonus: 0.2,
+    chip: "Controller · PSU · 6 big drive sleds",
+    desc: "More token storage: a controller, a PSU and 6 big drive sleds. +20% project payout. Power and network only — no air.",
+  },
+  allflash: {
+    id: "allflash", name: "All-flash array", cat: "compute", model: "allflash", tier: 0,
+    price: 120000, level: 9, size: [1, 1], sub: "Storage · NVMe", accent: "#a78bfa",
+    power: 2.0, heat: 0.4, cooling: null, ports: 1, noCoolingNeed: true,
+    tokens: 0, cash: 0, trainTokens: 0, trainCash: 0, projectBonus: 0.5,
+    chip: "6 NVMe sleds · 2× capacity",
+    desc: "Six NVMe drive sleds with twice the capacity. +50% project payout. Power and network only.",
+  },
+
+  /* ── POWER ───────────────────────────────────────────────── */
+  diesel: {
+    id: "diesel", name: "Diesel generator", cat: "power", model: "diesel", tier: 1,
+    price: 2500, level: 1, size: [2, 1], sub: "Generator · Tier 1", accent: "#f2b544",
+    cap: 6, fuel: 6, range: 9, power: 0, ports: 0,
+    desc: "Tier 1 generator. 6 kW. Cheap to buy, costly to run. Keep the fuel filters and fuses fresh.",
+    tags: ["6 kW", "$6 /kW/min"],
+  },
+  gas: {
+    id: "gas", name: "Gas generator", cat: "power", model: "gas", tier: 2,
+    price: 9000, level: 2, size: [2, 1], sub: "Generator · Tier 2", accent: "#f2b544",
+    cap: 16, fuel: 3.5, range: 10, power: 0, ports: 0,
+    desc: "Tier 2 generator. 16 kW. A fuse magazine swaps blown fuses by itself — keep it loaded.",
+    tags: ["16 kW", "$3.5 /kW/min"],
+  },
+  ups: {
+    id: "ups", name: "UPS 8 kW", cat: "power", model: "ups", tier: 3,
+    price: 3500, level: 4, size: [1, 1], sub: "Backup · 90 s", accent: "#4fc3f7",
+    cap: 8, fuel: 1, range: 9, power: 0, ports: 0,
+    desc: "Bridges up to 8 kW while the generators spin up. A quiet, efficient part of the grid.",
+    tags: ["8 kW", "Battery pack"],
+  },
+  turbine: {
+    id: "turbine", name: "Gas turbine", cat: "power", model: "turbine", tier: 4,
+    price: 25000, level: 6, size: [3, 2], sub: "Turbine · 42 kW", accent: "#f2b544",
+    cap: 42, fuel: 1.5, range: 12, power: 0, ports: 0,
+    desc: "Tier 4 generation. 42 kW on medium voltage. Needs room to breathe and a strong exhaust.",
+    tags: ["42 kW", "$1.5 /kW/min"],
+  },
+  micro: {
+    id: "micro", name: "Micro reactor", cat: "power", model: "micro", tier: 5,
+    price: 200000, level: 8, size: [3, 2], sub: "Reactor · 160 kW", accent: "#ff7a59",
+    cap: 140, fuel: 0.6, range: 14, power: 0, ports: 0,
+    desc: "Tier 5 generation. 140 kW of high-voltage baseload. Resin cartridges last for weeks — the future is quiet.",
+    tags: ["140 kW", "$0.6 /kW/min"],
+  },
+  mini: {
+    id: "mini", name: "Mini reactor", cat: "power", model: "mini", tier: 6,
+    price: 1000000, level: 11, size: [4, 2], sub: "Reactor · 400 kW", accent: "#ff7a59",
+    cap: 320, fuel: 0.3, range: 16, power: 0, ports: 0,
+    desc: "Tier 6 generation. 320 kW. A sealed core, five substations and a very small team.",
+    tags: ["320 kW", "$0.3 /kW/min"],
+  },
+
+  /* ── COOLING ─────────────────────────────────────────────── */
+  airhandler: {
+    id: "airhandler", name: "Air handler", cat: "cooling", model: "airhandler", tier: 1,
+    price: 1500, level: 1, size: [2, 1], sub: "Air cooling · T1", accent: "#4fc3f7",
+    cap: 4, kind: "air", power: 0.35, range: 8, ports: 0,
+    desc: "Tier 1 cooler. Removes 4 kW of heat with air. Refrigerant by canister. Racks without air throttle to 30%.",
+    tags: ["4 kW", "Air"],
+  },
+  chiller: {
+    id: "chiller", name: "Chiller", cat: "cooling", model: "chiller", tier: 2,
+    price: 7000, level: 3, size: [2, 2], sub: "Air cooling · T2", accent: "#4fc3f7",
+    cap: 16, kind: "air", power: 0.9, range: 11, ports: 0,
+    desc: "Tier 2 air cooling. Removes 16 kW. Water line from the main, drain line to the sewer. Cheaper per kW than an air handler.",
+    tags: ["16 kW", "Air"],
+  },
+  cdu: {
+    id: "cdu", name: "Coolant distribution unit", cat: "cooling", model: "cdu", tier: 3,
+    price: 25000, level: 5, size: [2, 1], sub: "Liquid cooling · 40 kW", accent: "#39d0e8",
+    cap: 40, kind: "liquid", power: 1.2, range: 10, ports: 0,
+    desc: "Liquid cooling for the liquid racks on its water line. 40 kW. Needs water, drain and power.",
+    tags: ["40 kW", "Liquid"],
+  },
+  immersion: {
+    id: "immersion", name: "Immersion tank", cat: "cooling", model: "immersion", tier: 4,
+    price: 80000, level: 7, size: [2, 2], sub: "Liquid cooling · 100 kW", accent: "#39d0e8",
+    cap: 100, kind: "liquid", power: 2.4, range: 12, ports: 0,
+    desc: "Liquid cooling: 100 kW for liquid racks. Sealed loop; needs water, drain and power. The racks drink less than you think.",
+    tags: ["100 kW", "Liquid"],
+  },
+  coolingtower: {
+    id: "coolingtower", name: "Cooling tower", cat: "cooling", model: "coolingtower", tier: 5,
+    price: 150000, level: 9, size: [3, 2], sub: "Hybrid cooling · 180 kW", accent: "#4fc3f7",
+    cap: 180, kind: "both", power: 3.5, range: 14, ports: 0,
+    desc: "Cools both air and liquid racks. 180 kW on one loop. Fill pack; keep one metre clear.",
+    tags: ["180 kW", "Air + Liquid"],
+  },
+
+  /* ── NETWORK ─────────────────────────────────────────────── */
+  netswitch: {
+    id: "netswitch", name: "Network switch", cat: "network", model: "netswitch", tier: 1,
+    price: 900, level: 1, size: [1, 1], sub: "8 ports · 10G", accent: "#5b8cff",
+    ports: 8, power: 0.1, range: 9,
+    desc: "Eight ports of 10G copper. Every rack and array needs a free port and a cable run to a switch.",
+    tags: ["8 ports"],
+  },
+  coreswitch: {
+    id: "coreswitch", name: "Core switch", cat: "network", model: "coreswitch", tier: 2,
+    price: 8000, level: 3, size: [1, 1], sub: "32 ports · 100G", accent: "#5b8cff",
+    ports: 32, power: 0.35, range: 13,
+    desc: "Thirty-two ports of 100G. One core switch feeds a whole pod with room for growth.",
+    tags: ["32 ports"],
+  },
+  uplink: {
+    id: "uplink", name: "Fibre uplink", cat: "network", model: "uplink", tier: 3,
+    price: 15000, level: 4, size: [1, 1], sub: "Uplink · +10% revenue", accent: "#a78bfa",
+    ports: 0, power: 0.5, range: 0, incomeBonus: 0.1,
+    desc: "A fibre path to the exchange. Adds 10% to every invoice. Needs power and a free floor tile.",
+    tags: ["+10% revenue"],
+  },
+
+  /* ── FACILITY ────────────────────────────────────────────── */
+  workbench: {
+    id: "workbench", name: "Server workbench", cat: "facility", model: "workbench", tier: 1,
+    price: 6000, level: 4, size: [2, 1], sub: "Repair bay", accent: "#a78bfa",
+    power: 0.5, range: 0, ports: 0,
+    desc: "Builds, flashes and repairs server blades for mainframes. Cuts service costs by 30%. Unlocks the Mainframe T6.",
+    tags: ["−30% service"],
+  },
+  botstation: {
+    id: "botstation", name: "Bot station", cat: "facility", model: "botstation", tier: 2,
+    price: 9000, level: 6, size: [1, 1], sub: "Maintenance bot", accent: "#a78bfa",
+    power: 0.8, range: 0, ports: 0,
+    desc: "A maintenance bot for filters, cable resets, coolant and spares. It services wear and faults without you.",
+    tags: ["Auto-service"],
+  },
+};
+
+export const ITEM_LIST = Object.values(ITEMS);
+
+export const LEVELS = [
+  { n: 1, name: "Garage Startup", xp: 0, reward: 0 },
+  { n: 2, name: "Pre-Seed", xp: 12000, reward: 2000 },
+  { n: 3, name: "Seed Round", xp: 35000, reward: 4000 },
+  { n: 4, name: "Series A", xp: 80000, reward: 8000 },
+  { n: 5, name: "Series B", xp: 160000, reward: 16000 },
+  { n: 6, name: "Series C", xp: 300000, reward: 30000 },
+  { n: 7, name: "Unicorn", xp: 550000, reward: 50000 },
+  { n: 8, name: "Pre-IPO", xp: 950000, reward: 90000 },
+  { n: 9, name: "IPO", xp: 1600000, reward: 150000 },
+  { n: 10, name: "Decacorn", xp: 2600000, reward: 250000 },
+  { n: 11, name: "Hyperscaler", xp: 4200000, reward: 450000 },
+  { n: 12, name: "AGI Lab", xp: 6500000, reward: 800000 },
+];
+
+export function levelForXp(xp) {
+  let lvl = LEVELS[0];
+  for (const l of LEVELS) if (xp >= l.xp) lvl = l;
+  return lvl;
+}
+
+export function xpBounds(level) {
+  const cur = LEVELS[Math.max(0, level - 1)];
+  const next = LEVELS[Math.min(LEVELS.length - 1, level)];
+  return { cur: cur.xp, next: next.xp, name: cur.name, nextName: next.name };
+}
+
+export const PROJECTS = [
+  { name: "GrindMoon", client: "Farshore Interactive", kind: "Fine-tune v3", variant: "Titan · Broad · Bold" },
+  { name: "Tidewater Forecasts", client: "Tidewater", kind: "Storm model", variant: "Nimbus · Regional" },
+  { name: "Arcadia Pixel Games", client: "Arcadia", kind: "Shader render", variant: "Atlas · Vision" },
+  { name: "SynergyGPT", client: "Nexus Labs", kind: "Alignment sweep", variant: "Titan · Sparse" },
+  { name: "Atlas Vision", client: "Atlas Motors", kind: "Driving clips", variant: "Atlas · Vision" },
+  { name: "NovaSpeech", client: "Nova", kind: "Voice clone set", variant: "Echo · Audio" },
+  { name: "Meridian Code", client: "Meridian", kind: "Repo completion", variant: "Forge · Code" },
+  { name: "Echo Reasoner", client: "Echo AI", kind: "Reasoning eval", variant: "Titan · Deep" },
+  { name: "Orbit Agent", client: "Orbit", kind: "Tool-use agent", variant: "Agent · v4" },
+  { name: "Forge Diffusion", client: "Forge", kind: "4K render batch", variant: "Prism · Diffusion" },
+  { name: "Halcyon Bio", client: "Halcyon", kind: "Protein fold", variant: "Helix · Bio" },
+  { name: "Vector Robotics", client: "Vector", kind: "Grasp policy", variant: "Torque · Policy" },
+];
+
+export function contractScale(level) {
+  const k = Math.max(0, level - 1);
+  return {
+    tokens: Math.round((12000 * Math.pow(2.6, k)) / 100) * 100,
+    reward: Math.round((5000 * Math.pow(2.2, k)) / 100) * 100,
+  };
+}
+
+export const OBJECTIVES = [
+  {
+    id: "power", title: "Bring the hall online", text: "Place a generator. Everything in the hall runs on it.",
+    reward: 1000,
+    progress: (s) => [s.items.filter((i) => ITEMS[i.type].cat === "power").length, 1],
+  },
+  {
+    id: "cooling", title: "Cool the room", text: "Place an air handler in reach of your compute.",
+    reward: 1000,
+    progress: (s) => [s.items.filter((i) => ITEMS[i.type].cat === "cooling").length, 1],
+  },
+  {
+    id: "network", title: "Get connected", text: "Place a network switch. Racks need a port and a cable run.",
+    reward: 1000,
+    progress: (s) => [s.items.filter((i) => ITEMS[i.type].cat === "network").length, 1],
+  },
+  {
+    id: "racks", title: "First compute", text: "Place two Starter racks and give them power, air and network.",
+    reward: 2500,
+    progress: (s) => [s.items.filter((i) => ITEMS[i.type].cat === "compute" && ITEMS[i.type].tokens > 0).length, 2],
+  },
+  {
+    id: "online", title: "Green lights, everywhere", text: "Get every rack online at the same time. Check the amber warnings.",
+    reward: 3000,
+    progress: (s) => [s.stats.onlineRacks, Math.max(1, s.stats.racks)],
+  },
+  {
+    id: "contract", title: "Take a contract", text: "Open Projects and accept a model contract. Training racks feed it.",
+    reward: 3000,
+    progress: (s) => [s.contract ? 1 : 0, 1],
+  },
+  {
+    id: "ship", title: "Ship a model", text: "Complete a project. Switch racks to Training and let the tokens flow.",
+    reward: 5000,
+    progress: (s) => [s.completedContracts, 1],
+  },
+  {
+    id: "scale", title: "Scale the pod", text: "Own six racks. Watch power and cooling headroom before you add more.",
+    reward: 6000,
+    progress: (s) => [s.stats.racks, 6],
+  },
+  {
+    id: "level3", title: "Raise a round", text: "Reach level 3 — Seed Round — to unlock Enterprise racks and chillers.",
+    reward: 8000,
+    progress: (s) => [s.level, 3],
+  },
+  {
+    id: "aipod", title: "A pod of your own", text: "Build an AI pod. Liquid cooling is required — plan the CDU first.",
+    reward: 20000,
+    progress: (s) => [s.items.filter((i) => i.type === "aipod").length, 1],
+  },
+  {
+    id: "mainframe", title: "The mainframe", text: "Build a Server workbench, then a Mainframe T6. Eight blades, one machine.",
+    reward: 60000,
+    progress: (s) => [s.items.filter((i) => i.type === "mainframe").length, 1],
+  },
+];
+
+export const FACTS = [
+  "A rack's waste heat is almost its entire power draw.",
+  "Liquid cooling moves about 3,000× more heat than air per litre.",
+  "The cheapest watt is the one you never draw.",
+  "Every token is a little bit of warm silicon.",
+  "Uptime is a promise. SLA is a number.",
+  "Compute is a commodity. Uptime is not.",
+  "Cooling is 30–50% of a real data center's bill.",
+  "A single cable can take down a lot of promises.",
+];
+
+export function statLine(def) {
+  if (def.cat === "compute" && def.tokens > 0) {
+    return `${fmtKW(def.power)} · ${fmtKW(def.heat)} heat · ${def.cooling === "liquid" ? "Liquid" : "Air"}`;
+  }
+  if (def.cat === "cooling") return `${fmtKW(def.cap)} · ${def.kind === "both" ? "Air + liquid" : def.kind === "liquid" ? "Liquid" : "Air"} · ${fmtKW(def.power)} draw`;
+  if (def.cat === "power") return `${fmtKW(def.cap)} · $${def.fuel} per kW/min`;
+  if (def.cat === "network") return `${def.ports} ports` + (def.incomeBonus ? ` · +${Math.round(def.incomeBonus * 100)}% revenue` : "");
+  if (def.projectBonus) return `+${Math.round(def.projectBonus * 100)}% project payout`;
+  return def.sub;
+}

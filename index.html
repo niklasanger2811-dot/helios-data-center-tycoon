@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#05090f" />
+  <title>HELIOS — Data Center Tycoon</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <!-- icon sprite -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M4 3.5h16v17H4z"/><path d="M8 8v8M16 8v8M8 12h8"/></symbol>
+      <symbol id="i-build" viewBox="0 0 24 24"><path d="M14.5 3.5a4.5 4.5 0 0 0-5.7 5.7l-5 5a2.1 2.1 0 0 0 3 3l5-5a4.5 4.5 0 0 0 5.7-5.7l-2.8 2.8-2.3-2.3z"/></symbol>
+      <symbol id="i-projects" viewBox="0 0 24 24"><path d="M12 2.5c3.2 2 4.8 5 4.8 8.7L12 16l-4.8-4.8C7.2 7.5 8.8 4.5 12 2.5z"/><circle cx="12" cy="8.5" r="1.6"/><path d="M7.4 13.6 5 19l5.2-2.2M16.6 13.6 19 19l-5.2-2.2"/></symbol>
+      <symbol id="i-company" viewBox="0 0 24 24"><path d="M4 21V5h9v16M13 9h7v12M2.5 21h19"/><path d="M7 8h3M7 12h3M7 16h3M16 12h1.5M16 16h1.5"/></symbol>
+      <symbol id="i-codex" viewBox="0 0 24 24"><path d="M3.5 5.5A2.5 2.5 0 0 1 6 3h5.5v16H6a2.5 2.5 0 0 0-2.5 2zM20.5 5.5A2.5 2.5 0 0 0 18 3h-5.5v16H18a2.5 2.5 0 0 1 2.5 2z"/></symbol>
+      <symbol id="i-power" viewBox="0 0 24 24"><path d="M13 2.5 4.5 14H11l-1 7.5L18.5 10H12z"/></symbol>
+      <symbol id="i-cooling" viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M8.5 4.5 12 6.5l3.5-2M8.5 19.5 12 17.5l3.5 2M2.6 11.2l3.9 1.3 1.3-3.9M17.2 15.4l3.9 1.3-1.3-3.9M2.6 12.8l3.9-1.3 1.3 3.9M17.2 8.6l3.9-1.3-1.3 3.9"/></symbol>
+      <symbol id="i-network" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="18" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M12 7.5v4M12 11.5 6 16M12 11.5l6 4.5"/></symbol>
+      <symbol id="i-compute" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M7 7h10M7 10.5h10M7 14h10M7 17.5h10M9.5 8.5h.01M9.5 12h.01M9.5 15.5h.01"/></symbol>
+      <symbol id="i-facility" viewBox="0 0 24 24"><path d="M15 4.5a3.5 3.5 0 0 0-4.4 4.4L4 15.5 8.5 20l6.6-6.6a3.5 3.5 0 0 0 4.4-4.4L17 11.5 12.5 7z"/></symbol>
+      <symbol id="i-cash" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 8.5c-.7-.9-1.7-1.4-3-1.4-1.6 0-2.8.9-2.8 2.2 0 3 6 1.5 6 4.4 0 1.3-1.2 2.2-3 2.2-1.3 0-2.4-.5-3.2-1.5M12 5.5v13"/></symbol>
+      <symbol id="i-temp" viewBox="0 0 24 24"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v6.5"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5 19 12 7 19.5z"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 4.5h3v15H8zM13 4.5h3v15h-3z"/></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14L7.5 14.5H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14L7.5 14.5H4z"/><path d="m16 9 5 6M21 9l-5 6"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3 2.5 20.5h19z"/><path d="M12 9v5M12 17.5h.01"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.8 2.8L16.5 9"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10.5" rx="1.5"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10M12 14v3"/></symbol>
+      <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+      <symbol id="i-storage" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/></symbol>
+    </defs>
+  </svg>
+
+  <div id="app">
+    <div id="stage"><canvas id="scene"></canvas></div>
+    <div id="fx-vignette"></div>
+    <div id="fx-grain"></div>
+
+    <!-- ── START ─────────────────────────────────────────── -->
+    <section id="start-screen">
+      <div class="start-bg"></div>
+      <div class="start-frame">
+        <header class="start-top">
+          <div class="start-brand">
+            <span class="brand-mark"><svg class="icon"><use href="#i-logo"/></svg></span>
+            <div class="brand-word">
+              <b>HELIOS</b>
+              <span>SYSTEMS · NEXUS CAMPUS</span>
+            </div>
+          </div>
+          <div class="start-build">
+            <span class="dot live"></span> FACILITY ONLINE
+            <span class="build-no">BUILD 1.0.4</span>
+          </div>
+        </header>
+
+        <div class="start-body">
+          <div class="start-hero">
+            <div class="eyebrow"><span class="rule"></span>HALL 01 · NIGHT SHIFT · 02:14</div>
+            <h1>BUILD THE<br><span>MACHINE<span class="amber">.</span></span></h1>
+            <p class="start-tagline">
+              One empty hall. A few megawatts. The next intelligence boom.
+              Lay racks, move the heat, feed the models — and grow from garage
+              startup to AGI lab.
+            </p>
+            <div class="start-actions">
+              <button id="btn-enter" class="btn primary xl">
+                <span>ENTER THE HALL</span>
+                <svg class="icon"><use href="#i-arrow"/></svg>
+              </button>
+              <button id="btn-continue" class="btn ghost xl hidden">
+                <span>CONTINUE SAVE</span>
+                <small id="continue-meta"></small>
+              </button>
+            </div>
+            <div class="start-note">
+              <span><kbd>LMB</kbd> look / place</span>
+              <span><kbd>WASD</kbd> walk the hall</span>
+              <span><kbd>B</kbd> build</span>
+              <span><kbd>ESC</kbd> free the cursor</span>
+            </div>
+          </div>
+
+          <aside class="start-brief">
+            <div class="brief-head">
+              <span>SHIFT BRIEF</span>
+              <span class="brief-id">DC-01</span>
+            </div>
+            <ol class="brief-list">
+              <li><span class="num">01</span><div><b>Power it</b><small>Generation first. Everything draws from the bus.</small></div></li>
+              <li><span class="num">02</span><div><b>Cool it</b><small>Air for T1–T3. Liquid for HPC, pods, mainframes.</small></div></li>
+              <li><span class="num">03</span><div><b>Connect it</b><small>Every rack needs a free port and a cable run.</small></div></li>
+              <li><span class="num">04</span><div><b>Fill it</b><small>Turn tokens into contracts. Turn contracts into capital.</small></div></li>
+            </ol>
+            <div class="brief-foot">
+              <div><span>LOCATION</span><b>Nexus Campus · Hall 01</b></div>
+              <div><span>CAPITAL</span><b>$45,000</b></div>
+              <div><span>FLOOR</span><b>32 × 19 m</b></div>
+            </div>
+          </aside>
+        </div>
+
+        <footer class="start-footer">
+          <span>HELIOS DATA CENTER TYCOON</span>
+          <span>·</span>
+          <span>FIRST-PERSON OPERATIONS SIM</span>
+          <span class="foot-right">NO CLOUD · LOCAL SAVE · v1.0</span>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ── HUD ───────────────────────────────────────────── -->
+    <div id="hud" class="hidden">
+      <header id="topbar">
+        <div class="top-left">
+          <span class="brand-mark small"><svg class="icon"><use href="#i-logo"/></svg></span>
+          <div class="logo-type"><b>HELIOS</b><span>DATA CENTER TYCOON</span></div>
+          <button class="level-chip" id="level-btn" title="Company & milestones (O)">
+            <span class="lvl">1</span>
+            <span class="lvl-text"><b>Garage Startup</b><span class="xp-mini"><i id="xp-mini-fill"></i></span></span>
+          </button>
+        </div>
+        <div class="hall-id">
+          <span class="live-dot"></span>
+          <b>HALL 01</b>
+          <span class="sep">/</span>
+          <span>NEXUS CAMPUS</span>
+          <span class="tag">NIGHT SHIFT</span>
+        </div>
+        <div class="top-right">
+          <div class="tokens-mini" title="Tokens produced">
+            <svg class="icon"><use href="#i-compute"/></svg>
+            <b id="token-total">0</b>
+            <span id="token-rate">+0/s</span>
+          </div>
+          <div class="money-pill">
+            <span class="coin">$</span>
+            <b id="money-value">$45,000</b>
+            <span id="money-rate">+$0 /min</span>
+          </div>
+          <button class="icon-btn" id="speed-btn" title="Game speed">1×</button>
+          <button class="icon-btn" id="sound-btn" title="Sound"><svg class="icon"><use href="#i-sound"/></svg></button>
+          <button class="icon-btn" id="menu-btn" title="Menu"><svg class="icon"><use href="#i-menu"/></svg></button>
+        </div>
+      </header>
+
+      <div id="metrics">
+        <div class="metric" id="metric-power">
+          <span class="metric-icon power"><svg class="icon"><use href="#i-power"/></svg></span>
+          <div class="metric-body">
+            <div class="metric-line"><span>POWER</span><b id="power-value">0 / 0 kW</b></div>
+            <div class="meter"><i id="power-bar"></i></div>
+          </div>
+        </div>
+        <div class="metric" id="metric-cooling">
+          <span class="metric-icon cool"><svg class="icon"><use href="#i-cooling"/></svg></span>
+          <div class="metric-body">
+            <div class="metric-line"><span>COOLING</span><b id="cool-value">0 / 0 kW</b></div>
+            <div class="meter"><i id="cool-bar"></i></div>
+          </div>
+        </div>
+        <div class="metric" id="metric-network">
+          <span class="metric-icon net"><svg class="icon"><use href="#i-network"/></svg></span>
+          <div class="metric-body">
+            <div class="metric-line"><span>NETWORK</span><b id="net-value">0 / 0</b></div>
+            <div class="meter"><i id="net-bar"></i></div>
+          </div>
+        </div>
+        <div class="metric" id="metric-temp">
+          <span class="metric-icon temp"><svg class="icon"><use href="#i-temp"/></svg></span>
+          <div class="metric-body">
+            <div class="metric-line"><span>ROOM</span><b id="temp-value">19.0 °C</b></div>
+            <div class="meter"><i id="temp-bar"></i></div>
+          </div>
+        </div>
+      </div>
+
+      <aside id="left-rail">
+        <section id="objective-card" class="glass-card">
+          <header>
+            <span class="o-label">NEXT OBJECTIVE</span>
+            <span class="o-index" id="objective-count">1 / 11</span>
+          </header>
+          <h3 id="objective-title">Bring the hall online</h3>
+          <p id="objective-text">Place a generator. Everything in the hall runs on it.</p>
+          <div class="obj-foot">
+            <div class="obj-progress">
+              <div class="meter"><i id="objective-bar"></i></div>
+              <span id="objective-progress">0 / 1</span>
+            </div>
+            <span class="reward">+$1,000</span>
+          </div>
+        </section>
+
+        <section id="project-tracker" class="glass-card hidden">
+          <header>
+            <span class="p-label"><span class="dot violet"></span> IN DEVELOPMENT</span>
+            <span class="p-eta" id="project-eta">—</span>
+          </header>
+          <h3 id="project-name">—</h3>
+          <p id="project-kind">—</p>
+          <div class="pj-progress">
+            <div class="meter violet"><i id="project-bar"></i></div>
+            <span id="project-pct">0%</span>
+          </div>
+          <footer>
+            <span id="project-reward">+$0</span>
+            <span id="project-trainrate">0 tok/s training</span>
+          </footer>
+        </section>
+      </aside>
+
+      <aside id="nav-rail">
+        <button class="nav-btn" data-open="build" title="Build (B)"><svg class="icon"><use href="#i-build"/></svg><span>BUILD</span><kbd>B</kbd></button>
+        <button class="nav-btn" data-open="projects" title="Projects (P)"><svg class="icon"><use href="#i-projects"/></svg><span>PROJECTS</span><kbd>P</kbd></button>
+        <button class="nav-btn" data-open="company" title="Company (O)"><svg class="icon"><use href="#i-company"/></svg><span>COMPANY</span><kbd>O</kbd></button>
+        <button class="nav-btn" data-open="codex" title="Codex (C)"><svg class="icon"><use href="#i-codex"/></svg><span>CODEX</span><kbd>C</kbd></button>
+      </aside>
+
+      <div id="alerts"></div>
+      <div id="toasts"></div>
+
+      <div id="crosshair"><span></span></div>
+      <div id="hover-card" class="hidden"></div>
+      <div id="interact-prompt" class="hidden"><kbd>E</kbd><span id="interact-label">Inspect</span><em></em></div>
+      <div id="selection-hint" class="hidden">
+        <svg class="icon"><use href="#i-build"/></svg>
+        <b id="selection-name">Starter rack</b>
+        <span class="hint-sep"></span>
+        <span><kbd>LMB</kbd> place</span>
+        <span><kbd>R</kbd> rotate</span>
+        <span><kbd>RMB</kbd> cancel</span>
+        <span><kbd>B</kbd> catalog</span>
+        <span class="sel-cost" id="selection-cost">$2,000</span>
+      </div>
+
+      <footer id="hintbar">
+        <span class="hint-group"><kbd>WASD</kbd> move</span>
+        <span class="hint-group"><kbd>SHIFT</kbd> run</span>
+        <span class="hint-group"><kbd>E</kbd> inspect</span>
+        <span class="hint-group"><kbd>B</kbd> build</span>
+        <span class="hint-group"><kbd>P</kbd> projects</span>
+        <span class="hint-group"><kbd>O</kbd> company</span>
+        <span class="hint-group"><kbd>ESC</kbd> cursor</span>
+        <span class="hint-right">HALL 01 · LIGHTS NOMINAL</span>
+      </footer>
+
+      <!-- ── BUILD DRAWER ─────────────────────────────────── -->
+      <aside id="build-drawer" class="drawer hidden" aria-label="Build catalog">
+        <header class="drawer-head">
+          <div>
+            <span class="drawer-kicker">HALL 01 · INSTALL</span>
+            <h2>Build</h2>
+          </div>
+          <div class="drawer-actions">
+            <span class="budget" id="build-budget">$45,000</span>
+            <button class="icon-btn" data-close="build" title="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+          </div>
+        </header>
+        <div class="cat-tabs" id="cat-tabs"></div>
+        <div class="cat-hint" id="cat-hint">Turn power and cool air into compute.</div>
+        <div class="catalog" id="catalog"></div>
+        <footer class="drawer-foot">
+          <span><svg class="icon"><use href="#i-info"/></svg> Prices include delivery. Batteries not included.</span>
+          <span id="build-grid-info">GRID 1 m</span>
+        </footer>
+      </aside>
+
+      <!-- ── RACK INSPECTOR ──────────────────────────────── -->
+      <aside id="rack-drawer" class="drawer rack-drawer hidden" aria-label="Inspector">
+        <header class="drawer-head">
+          <div>
+            <span class="drawer-kicker" id="rack-kicker">COMPUTE · T1</span>
+            <h2 id="rack-title">Starter rack</h2>
+          </div>
+          <div class="drawer-actions">
+            <button class="icon-btn" data-close="rack" title="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+          </div>
+        </header>
+        <div class="rack-hero" id="rack-hero">
+          <img id="rack-image" alt="" />
+          <div class="rack-status" id="rack-status">ONLINE</div>
+          <div class="rack-tier" id="rack-tier">T1</div>
+        </div>
+        <div class="rack-body" id="rack-body"></div>
+        <footer class="rack-foot" id="rack-actions"></footer>
+      </aside>
+
+      <!-- ── MODALS ──────────────────────────────────────── -->
+      <div id="modal-backdrop" class="hidden">
+        <div id="modal" role="dialog" aria-modal="true">
+          <header class="modal-head">
+            <div class="modal-head-icon" id="modal-icon"><svg class="icon"><use href="#i-company"/></svg></div>
+            <div>
+              <h2 id="modal-title">Company</h2>
+              <p id="modal-sub">Your company at a glance</p>
+            </div>
+            <div class="modal-meta" id="modal-meta"></div>
+            <button class="icon-btn" id="modal-close" title="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+          </header>
+          <div class="modal-body" id="modal-body"></div>
+        </div>
+      </div>
+
+      <!-- ── PAUSE ───────────────────────────────────────── -->
+      <div id="pause-screen" class="hidden">
+        <div class="pause-card">
+          <span class="drawer-kicker">HALL 01 · SESSION</span>
+          <h2>Paused</h2>
+          <p>The hall is holding. Work orders wait.</p>
+          <div class="pause-actions">
+            <button class="btn primary" id="resume-btn"><svg class="icon"><use href="#i-play"/></svg> RESUME SHIFT</button>
+            <button class="btn ghost" id="pause-build-btn"><svg class="icon"><use href="#i-build"/></svg> BUILD MODE</button>
+            <button class="btn ghost" id="pause-save-btn">SAVE NOW</button>
+            <button class="btn ghost danger" id="pause-quit-btn">QUIT TO TITLE</button>
+          </div>
+          <div class="pause-controls">
+            <div><kbd>WASD</kbd><span>Walk</span></div>
+            <div><kbd>SHIFT</kbd><span>Sprint</span></div>
+            <div><kbd>E</kbd><span>Inspect / repair</span></div>
+            <div><kbd>B</kbd><span>Build catalog</span></div>
+            <div><kbd>R</kbd><span>Rotate module</span></div>
+            <div><kbd>ESC</kbd><span>Pause</span></div>
+          </div>
+          <div class="pause-foot">
+            <span id="pause-save-state">Auto-save on</span>
+            <span class="dot live"></span>
+          </div>
+        </div>
+      </div>
+
+      <div id="click-to-play" class="hidden">CLICK TO LOOK AROUND</div>
+      <div id="boot-toast" class="hidden"></div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+# HELIOS — Data Center Tycoon
+
+**A first-person 3D data-center tycoon for the browser.**
+
+Build the hall. Power it. Cool it. Connect it. Turn compute into tokens, ship model projects, and grow from a garage startup to an AGI lab.
+
+**[Play the game](https://niklasanger2811-dot.github.io/helios-data-center-tycoon/)** · **[Source](https://github.com/niklasanger2811-dot/helios-data-center-tycoon)**
+
+## Features
+
+- First-person hall with WASD movement, mouse look, and a 1 m build grid.
+- 24 modules: racks T1–T6, diesel/gas/turbine/reactor power, air/liquid cooling, network switches, fibre uplink, workbench and bot station.
+- Local power and cooling coverage, shared capacity, cable runs, and floating rack status labels.
+- 11 objectives, 12 company levels, model contracts, cloud/training rack modes, faults and service.
+- Save/load in the browser, pause menu, codex, company dashboard and project board.
+- Procedural 3D models, canvas textures, bloom, dust and Web Audio ambience. No external asset packs.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| WASD | Walk |
+| Shift | Sprint |
+| Mouse | Look / place |
+| E | Inspect / repair |
+| B | Build catalog |
+| R | Rotate module |
+| P | Projects |
+| O | Company |
+| C | Codex |
+| T | Cycle speed |
+| M | Mute |
+| Esc | Free the cursor / pause |
+
+## Run locally
+
+```bash
+bun install
+bun run dev
+```
+
+Open http://127.0.0.1:5173.
+
+## Build
+
+```bash
+bun run build
+bun run preview
+```
+
+The production build is written to `dist/`.
+
+## Deploy
+
+Pushes to `main` build the game and deploy `dist/` to GitHub Pages. The workflow is in `.github/workflows/deploy.yml`.
+
+## Tech
+
+Three.js, Vite, Web Audio and canvas textures. The 3D models, textures and UI are built from code.
+
+## Notes
+
+- Desktop browser with WebGL2 and pointer lock.
+- The game saves to `localStorage`.

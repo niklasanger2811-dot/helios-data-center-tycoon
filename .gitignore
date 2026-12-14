@@ -1,0 +1,19 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local reference material and test captures
+refrence/
+screenshots/
+
+# Local app metadata
+.freebuff/
+
+# Environment and logs
+.env
+.env.*
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
